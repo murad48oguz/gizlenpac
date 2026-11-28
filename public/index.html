@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Saklambaç — Mahalle & VIP</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { overflow: hidden; background: #0f172a; color: #f8fafc; user-select: none; }
+    canvas#game-canvas { display: block; }
+
+    #join-screen {
+      position: fixed; inset: 0; background: radial-gradient(circle at center, rgba(20, 35, 58, 0.9), rgba(9, 14, 24, 0.97));
+      display: flex; align-items: center; justify-content: center; z-index: 30; backdrop-filter: blur(8px);
+    }
+    .card {
+      background: #141e30; padding: 34px; border-radius: 20px; width: 370px;
+      border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 24px 60px rgba(0,0,0,0.65); text-align: center;
+    }
+    .card h1 { font-size: 26px; margin-bottom: 6px; color: #38ef7d; }
+    .card p { font-size: 13px; color: #94a3b8; margin-bottom: 20px; line-height: 1.4; }
+    .card input {
+      width: 100%; padding: 12px; margin-bottom: 12px; border-radius: 10px;
+      border: 1px solid #2e3f5e; background: #0c1320; color: #fff; font-size: 15px; outline: none;
+    }
+    .btn {
+      padding: 10px 16px; border: none; border-radius: 10px; font-weight: 800;
+      cursor: pointer; font-size: 14px; transition: transform 0.1s;
+    }
+    .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
+    .btn-primary { width: 100%; padding: 13px; background: linear-gradient(135deg, #11998e, #38ef7d); color: #08151a; font-size: 16px; }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #1e1b4b; }
+    .btn-dark { background: #1e293b; color: #e2e8f0; border: 1px solid rgba(255,255,255,0.15); }
+
+    #hud {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: none; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.82); padding: 12px 16px; border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.14); backdrop-filter: blur(8px); pointer-events: auto;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+    #timer { font-size: 24px; font-weight: 900; color: #38ef7d; text-align: center; }
+    #role-badge { font-weight: 700; text-align: center; font-size: 13px; }
+    #coin-badge { font-size: 15px; font-weight: 900; color: #fbbf24; }
+
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 24px; font-weight: 300; color: rgba(255,255,255,0.85);
+      pointer-events: none; display: none; z-index: 12; text-shadow: 0 0 4px #000;
+    }
+    #fps-hint {
+      position: fixed; top: 54%; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,0.75); padding: 5px 12px; border-radius: 8px;
+      font-size: 12px; color: #cbd5e1; pointer-events: none; display: none; z-index: 12;
+    }
+
+    #action-banner {
+      position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+      padding: 10px 24px; border-radius: 999px; font-size: 14px; font-weight: 900;
+      display: none; z-index: 14; box-shadow: 0 6px 24px rgba(0,0,0,0.45);
+    }
+
+    #power-bar {
+      position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%);
+      display: none; gap: 10px; z-index: 14;
+    }
+    .pwr-btn {
+      background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(255,255,255,0.2);
+      color: #fff; padding: 8px 12px; border-radius: 12px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; min-width: 96px;
+      backdrop-filter: blur(6px); transition: 0.12s;
+    }
+    .pwr-btn:hover { border-color: #fbbf24; transform: translateY(-2px); }
+    .pwr-key { font-size: 10px; color: #94a3b8; font-weight: 800; }
+    .pwr-name { font-size: 12px; font-weight: 800; margin: 2px 0; }
+    .pwr-cost { font-size: 11px; color: #fbbf24; font-weight: 800; }
+
+    #stamina-wrap {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      width: 260px; height: 10px; background: rgba(15,23,42,0.75); border-radius: 99px;
+      overflow: hidden; border: 1px solid rgba(255,255,255,0.22); display: none; z-index: 10;
+    }
+    #stamina-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #00d1ff, #38ef7d); }
+
+    #minimap-wrap {
+      position: fixed; bottom: 16px; right: 16px; width: 200px; height: 200px;
+      border-radius: 16px; overflow: hidden; display: none; z-index: 12;
+      border: 2px solid rgba(255,255,255,0.28); background: rgba(15, 23, 42, 0.88);
+    }
+    #minimap-label {
+      position: absolute; top: 6px; left: 8px; font-size: 10px; font-weight: 800;
+      color: rgba(255,255,255,0.85); pointer-events: none; text-shadow: 0 1px 3px #000;
+    }
+
+    #log {
+      position: fixed; bottom: 18px; left: 16px; width: 320px;
+      display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 10;
+    }
+    .log-item {
+      background: rgba(15, 23, 42, 0.84); padding: 6px 11px; border-radius: 8px;
+      font-size: 12px; border-left: 3px solid #38ef7d;
+    }
+
+    #blind-overlay {
+      position: fixed; inset: 0; background: radial-gradient(circle, #18090f, #05070c); z-index: 15;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 30px; font-weight: 900; color: #ff5e57;
+    }
+
+    #shop-modal {
+      position: fixed; inset: 0; background: rgba(5, 10, 20, 0.82); z-index: 25;
+      display: none; align-items: center; justify-content: center; backdrop-filter: blur(6px);
+    }
+    .shop-box {
+      background: #141e30; border: 1px solid rgba(255,255,255,0.16); border-radius: 20px;
+      padding: 24px; width: 440px; max-width: 94vw;
+    }
+    .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
+    .shop-item {
+      background: #0c1320; border: 1px solid #2e3f5e; border-radius: 12px; padding: 12px;
+      text-align: center; cursor: pointer;
+    }
+    .shop-item:hover { border-color: #fbbf24; }
+    .shop-item strong { display: block; font-size: 13px; margin-bottom: 4px; }
+    .shop-item span { font-size: 12px; color: #fbbf24; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <div id="join-screen">
+    <div class="card">
+      <h1>3D SAKLAMBAÇ VIP</h1>
+      <p>Gerçek mahalle haritası, Gece Modu + El Feneri, 1. Şahıs (FPS) ve Yukarıdan Kamera!</p>
+      <input id="name-input" type="text" placeholder="Oyuncu Adın" maxlength="14" />
+      <input id="room-input" type="text" placeholder="Oda Kodu (örn: 1001)" value="1001" maxlength="8" />
+      <button id="join-btn" class="btn btn-primary">OYUNA KATIL</button>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="panel">
+      <div class="row">
+        <span>Oda: <strong id="room-label">-</strong></span>
+        <span>| Oyuncu: <strong id="count-label">0</strong></span>
+      </div>
+      <div class="row">
+        <button id="start-btn" class="btn btn-primary" style="padding:7px 14px; font-size:13px; width:auto;">Oyunu Başlat</button>
+        <button id="night-btn" class="btn btn-dark" style="padding:7px 12px; font-size:12px;">🌙 Gece Modu</button>
+        <button id="cam-btn" class="btn btn-dark" style="padding:7px 12px; font-size:12px;">👁️ [V] Yukarıdan</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div id="timer">LOBİ</div>
+      <div id="role-badge">Bekleniyor...</div>
+    </div>
+    <div class="panel" style="align-items: flex-end;">
+      <div id="coin-badge">🪙 500 Altın</div>
+      <button id="shop-open-btn" class="btn btn-gold" style="padding:6px 14px; font-size:12px;">🛒 Mağaza / VIP</button>
+    </div>
+  </div>
+
+  <div id="crosshair">+</div>
+  <div id="fps-hint">Etrafa bakmak için ekrana tıkla (Çıkmak: ESC | Kamera: V)</div>
+  <div id="action-banner"></div>
+
+  <div id="power-bar">
+    <button class="pwr-btn" onclick="usePower('invis')">
+      <span class="pwr-key">[1]</span><span class="pwr-name">👻 Görünmezlik</span><span class="pwr-cost">60 🪙</span>
+    </button>
+    <button class="pwr-btn" onclick="usePower('decoy')">
+      <span class="pwr-key">[2]</span><span class="pwr-name">🎭 Sahte Dublör</span><span class="pwr-cost">40 🪙</span>
+    </button>
+    <button class="pwr-btn" onclick="usePower('slow')">
+      <span class="pwr-key">[3]</span><span class="pwr-name">❄️ Buz Silahı</span><span class="pwr-cost">30 🪙</span>
+    </button>
+    <button class="pwr-btn" onclick="usePower('ufo')" style="border-color:#00f5d4;"><span class="pwr-key">[5]</span><span class="pwr-name">🛸 UFO (Ebe)</span><span class="pwr-cost">120 🪙</span></button><button class="pwr-btn" onclick="usePower('smoke')">
+      <span class="pwr-key">[4]</span><span class="pwr-name">💨 Sis Bombası</span><span class="pwr-cost">25 🪙</span>
+    </button>
+  </div>
+
+  <div id="shop-modal">
+    <div class="shop-box">
+      <div class="row" style="justify-content: space-between;">
+        <h2 style="color:#fbbf24;">🛒 VIP MAĞAZA</h2>
+        <button id="shop-close-btn" class="btn btn-dark" style="padding:5px 10px;">✕</button>
+      </div>
+      <div class="shop-grid">
+        <div class="shop-item" onclick="buyCosmetic('skin_mask')"><strong>🥷 Taktik Maske</strong><span>150 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('skin_crown')"><strong>👑 Altın Taç</strong><span>250 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('skin_neon')"><strong>⚡ Neon Zırh</strong><span>300 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('trail_fire')"><strong>🔥 Ateş İzi</strong><span>180 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('trail_star')"><strong>✨ Yıldız İzi</strong><span>200 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('fin_lightning')"><strong>⛈️ Yıldırım Sobe</strong><span>220 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('fin_confetti')"><strong>🎉 Konfeti Sobe</strong><span>180 🪙</span></div>
+        <div class="shop-item" style="border-color:#38ef7d;" onclick="addVipCoins()"><strong>💎 +1000 VIP Altın</strong><span style="color:#38ef7d;">TEST ÜCRETSİZ</span></div>
+      </div>
+      <p style="font-size:12px; color:#94a3b8; text-align:center;">Satın aldığın kostüm, iz ve sobe efektleri anında aktif olur!</p>
+    </div>
+  </div>
+
+  <div id="blind-overlay">
+    <div>SEN EBESİN!</div>
+    <div id="blind-timer" style="font-size: 64px; margin-top: 10px; color: #fff;">30</div>
+    <div style="font-size: 16px; color: #94a3b8; margin-top: 8px;">Diğerleri mahalleye dağılıyor...</div>
+  </div>
+
+  <div id="stamina-wrap"><div id="stamina-bar"></div></div>
+  <div id="minimap-wrap">
+    <canvas id="minimap" width="200" height="200"></canvas>
+    <div id="minimap-label">CANLI HARİTA</div>
+  </div>
+  <div id="log"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
