@@ -124,7 +124,26 @@ function createSkyTexture(night) {
   return new THREE.CanvasTexture(c);
 }
 
+const hdrCache = {};
+const rgbeLoader = new THREE.RGBELoader();
+rgbeLoader.setDataType(THREE.UnsignedByteType);
+
 function updateSkyEnvironment(night) {
+  const key = night ? "night" : "day";
+  const applyHDR = (hdrTex) => {
+    hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+    scene.background = hdrTex;
+    scene.environment = pmrem.fromEquirectangular(hdrTex).texture;
+    if (skyMesh) skyMesh.visible = false;
+  };
+  if (hdrCache[key]) {
+    applyHDR(hdrCache[key]);
+    return;
+  }
+  rgbeLoader.load("/assets/polyhaven/hdri/" + key + ".hdr", (tex) => {
+    hdrCache[key] = tex;
+    if ((key === "night") === isNight) applyHDR(tex);
+  });
   const skyTex = createSkyTexture(night);
   if (!skyMesh) {
     skyMesh = new THREE.Mesh(
@@ -252,8 +271,66 @@ const awningStripeTex = makeTex(128, (ctx, s) => {
   for (let x = 0; x < s; x += 32) ctx.fillRect(x, 0, 16, s);
 }, 3);
 
+
+// --- POLY HAVEN GERÇEK PBR DOKU YÜKLEYİCİ ---
+const phLoader = new THREE.TextureLoader();
+const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+function loadPHTex(url, rx, ry, isColor) {
+  const t = phLoader.load(url);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.anisotropy = maxAniso;
+  if (isColor) t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+function loadPolyHavenPBR(name, rx = 1, ry = 1) {
+  return {
+    map: loadPHTex("/assets/polyhaven/" + name + "/diff.jpg", rx, ry, true),
+    normalMap: loadPHTex("/assets/polyhaven/" + name + "/nor_gl.jpg", rx, ry, false),
+    roughnessMap: loadPHTex("/assets/polyhaven/" + name + "/rough.jpg", rx, ry, false)
+  };
+}
+
+
+// --- POLY HAVEN GERÇEK 3D MODEL (.gltf) YÜKLEYİCİ ---
+const gltfLoader = new THREE.GLTFLoader();
+const phModelCache = {};
+const phModelQueue = {};
+
+function placePHModel(slot, targetHeight, x, z, angle = 0, fallbackObj = null) {
+  const attach = (template) => {
+    const clone = template.clone();
+    clone.position.set(x, 0, z);
+    clone.rotation.y = angle;
+    scene.add(clone);
+    if (fallbackObj) fallbackObj.visible = false;
+  };
+
+  if (phModelCache[slot]) { attach(phModelCache[slot]); return; }
+  if (!phModelQueue[slot]) {
+    phModelQueue[slot] = [attach];
+    gltfLoader.load("/assets/polyhaven/models/" + slot + "/model.gltf", (gltf) => {
+      const root = gltf.scene;
+      root.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3(); box.getSize(size);
+      const scale = targetHeight / (size.y || 1);
+      root.scale.setScalar(scale);
+      const scaledBox = new THREE.Box3().setFromObject(root);
+      root.position.y = -scaledBox.min.y;
+      const wrapper = new THREE.Group();
+      wrapper.add(root);
+      phModelCache[slot] = wrapper;
+      phModelQueue[slot].forEach(fn => fn(wrapper));
+      phModelQueue[slot] = [];
+    }, undefined, () => {});
+  } else {
+    phModelQueue[slot].push(attach);
+  }
+}
+
 // Geniş Vadi Zemini
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(460, 460), new THREE.MeshStandardMaterial({ map: grassTex, bumpMap: microBumpTex, bumpScale: 0.11, roughness: 1.0 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(460, 460), new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("grass", 60, 60), normalScale: new THREE.Vector2(0.85, 0.85), roughness: 1.0 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
 const colliders = [], fadeRoofs = [], hideSpots = [], mapRoads = [], mapHouses = [], streetLights = [];
@@ -268,7 +345,7 @@ function addBox(cx, cz, w, h, d, color, angle = 0, hasCollision = true, matOverr
   return mesh;
 }
 
-const borderMat = new THREE.MeshStandardMaterial({ color: 0x64748b, map: plasterTex, roughness: 0.92 });
+const borderMat = new THREE.MeshStandardMaterial({ color: 0x8a949e, ...loadPolyHavenPBR("plaster", 24, 1), roughness: 0.95 });
 addBox(0, -100, 204, 3.2, 1.8, 0x64748b, 0, true, borderMat);
 addBox(0, 100, 204, 3.2, 1.8, 0x64748b, 0, true, borderMat);
 addBox(-100, 0, 1.8, 3.2, 204, 0x64748b, 0, true, borderMat);
@@ -277,13 +354,29 @@ addBox(100, 0, 1.8, 3.2, 204, 0x64748b, 0, true, borderMat);
 const ANG_HEYDAR = -0.36, ANG_NERIMAN = -0.40;
 
 function addRoad(cx, cz, width, length, angle) {
-  const swTex = sidewalkTex.clone(); swTex.needsUpdate = true; swTex.repeat.set(2, Math.round(length / 4));
-  const sw = new THREE.Mesh(new THREE.PlaneGeometry(width + 3.6, length), new THREE.MeshStandardMaterial({ map: swTex, bumpMap: microBumpTex, bumpScale: 0.025, roughness: 0.96 }));
+  const sw = new THREE.Mesh(
+    new THREE.PlaneGeometry(width + 3.6, length),
+    new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("sidewalk", 2, Math.round(length / 4)), roughness: 0.95 })
+  );
   sw.rotation.x = -Math.PI / 2; sw.rotation.z = angle; sw.position.set(cx, 0.02, cz); sw.receiveShadow = true; scene.add(sw);
 
-  const rTex = roadTex.clone(); rTex.needsUpdate = true; rTex.repeat.set(1, Math.round(length / 10));
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshStandardMaterial({ map: rTex, bumpMap: microBumpTex, bumpScale: 0.045, roughness: 0.94 }));
+  const road = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, length),
+    new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("asphalt", 1.5, Math.round(length / 6)), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.92 })
+  );
   road.rotation.x = -Math.PI / 2; road.rotation.z = angle; road.position.set(cx, 0.036, cz); road.receiveShadow = true; scene.add(road);
+
+  // Asfalt üstü kesik şerit çizgileri
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.8 });
+  const dashGroup = new THREE.Group();
+  for (let z = -length / 2 + 4; z < length / 2 - 4; z += 7) {
+    if (Math.hypot(cx + Math.sin(angle) * z, cz + Math.cos(angle) * z) < 10) continue;
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.8), dashMat);
+    d.rotation.x = -Math.PI / 2; d.position.set(0, 0.042, z);
+    dashGroup.add(d);
+  }
+  dashGroup.position.set(cx, 0, cz); dashGroup.rotation.y = angle; scene.add(dashGroup);
+
   mapRoads.push({ cx, cz, w: width, l: length, angle });
 }
 
@@ -314,7 +407,7 @@ const manholeMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 
   mh.position.set(x, 0.035, z); scene.add(mh);
 });
 
-const intersection = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.8, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0x343a42, roughness: 0.88 }));
+const intersection = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.8, 0.08, 32), new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("asphalt", 3, 3), roughness: 0.92 }));
 intersection.position.y = 0.04; intersection.receiveShadow = true; scene.add(intersection);
 
 const sobeRing = new THREE.Mesh(new THREE.RingGeometry(4.4, 5.2, 40), new THREE.MeshBasicMaterial({ color: 0xffd700, side: THREE.DoubleSide }));
@@ -339,7 +432,7 @@ function createSignSprite(text, bg = 'rgba(15,23,42,0.88)', fg = '#ffd700') {
 function addBuilding(cx, cz, w, d, angle, wallColor, roofColor, label = '', height = 3.9) {
   const t = 0.55, doorW = 2.8, cos = Math.cos(angle), sin = Math.sin(angle);
   const toW = (lx, lz) => ({ x: cx + lx * cos + lz * sin, z: cz - lx * sin + lz * cos });
-  const wMat = new THREE.MeshStandardMaterial({ color: wallColor, map: plasterTex, bumpMap: microBumpTex, bumpScale: 0.045, roughness: 0.92 });
+  const wMat = new THREE.MeshStandardMaterial({ color: wallColor, ...loadPolyHavenPBR("plaster", 2, 1), normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.94 });
   const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.08, metalness: 0.9 });
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
 
@@ -350,7 +443,7 @@ function addBuilding(cx, cz, w, d, angle, wallColor, roofColor, label = '', heig
   p = toW(-w / 2 + segW / 2, d / 2); addBox(p.x, p.z, segW, height, t, wallColor, angle, true, wMat);
   p = toW(w / 2 - segW / 2, d / 2); addBox(p.x, p.z, segW, height, t, wallColor, angle, true, wMat);
   p = toW(0, d / 2); addBox(p.x, p.z, doorW + 0.4, 0.72, t + 0.08, 0x4b5563, angle, false, null, height - 0.72);
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x563b2d, roughness: 0.72, map: woodTex, bumpMap: microBumpTex, bumpScale: 0.025 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x8b6248, ...loadPolyHavenPBR("wood", 1, 1), roughness: 0.8 });
   p = toW(0, d / 2 + 0.06); addBox(p.x, p.z, 1.45, 2.45, 0.16, 0x563b2d, angle, false, doorMat, 0);
   const handle = toW(0.48, d / 2 + 0.16); addBox(handle.x, handle.z, 0.07, 0.12, 0.06, 0xc5a66b, angle, false, new THREE.MeshStandardMaterial({ color: 0xc5a66b, metalness: 0.82, roughness: 0.25 }), 1.1);
   p = toW(0, d / 2 + 0.55); addBox(p.x, p.z, doorW + 0.6, 0.16, 0.9, 0x94a3b8, angle, false);
@@ -390,11 +483,11 @@ function addBuilding(cx, cz, w, d, angle, wallColor, roofColor, label = '', heig
     const mt = toW(-w * 0.28, d / 2 + 2.2); addBox(mt.x, mt.z, 1.2, 0.8, 1.2, 0x8d5b3a, angle, true, null, 0);
   }
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.4, d - 0.4), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.88 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.4, d - 0.4), new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("wood", 3, 3), roughness: 0.88 }));
   floor.rotation.x = -Math.PI / 2; floor.rotation.z = angle; floor.position.set(cx, 0.05, cz); floor.receiveShadow = true; scene.add(floor);
   p = toW(-w * 0.25, -d * 0.22); addBox(p.x, p.z, 2.0, 1.8, 1.3, 0x5d4037, angle, true);
 
-  const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, map: roofTileTex, bumpMap: microBumpTex, bumpScale: 0.035, roughness: 0.82 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, ...loadPolyHavenPBR("roof", 3, 2), normalScale: new THREE.Vector2(0.9, 0.9), transparent: true, opacity: 1.0, roughness: 0.85 });
   const rg = new THREE.Group();
   // Two sloped roof planes create a recognizable residential gable silhouette
   const roofSlope = 0.48;
@@ -498,18 +591,20 @@ function addCar(x, z, color, angle) {
 
 function addBench(x, z, angle) {
   const g = new THREE.Group();
-  const wm = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.85 });
+  const wm = new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("wood", 1, 1), roughness: 0.85 });
   const mm = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.6 });
   const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.65), wm); seat.position.y = 0.5; seat.castShadow = true; g.add(seat);
   const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.1), wm); back.position.set(0, 0.85, -0.28); back.castShadow = true; g.add(back);
   [-0.9, 0.9].forEach(lx => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.55), mm); leg.position.set(lx, 0.25, 0); g.add(leg); });
   g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
+  placePHModel("bench", 0.95, x, z, angle, g);
   colliders.push({ cx: x, cz: z, hw: 1.1, hd: 0.4, angle });
 }
 
 function addTrashCan(x, z) {
   const can = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.3, 0.95, 10), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.6 }));
   can.position.set(x, 0.48, z); can.castShadow = true; scene.add(can);
+  placePHModel("barrel", 1.05, x, z, Math.random() * 6, can);
   colliders.push({ cx: x, cz: z, hw: 0.38, hd: 0.38, angle: 0 });
 }
 
@@ -587,9 +682,9 @@ function addCanopy(x, z, color = 0xe67e22) {
 }
 
 function addCrateStack(x, z, angle = 0) {
-  const m = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.85 });
-  addBox(x, z, 2.2, 1.6, 2.2, 0x8d5b3a, angle, true, m, 0);
-  addBox(x + 0.3, z - 0.2, 1.4, 1.2, 1.4, 0x8d5b3a, angle + 0.3, false, m, 1.6);
+  const m = new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("wood", 1, 1), roughness: 0.85 });
+  const b1 = addBox(x, z, 2.0, 1.6, 2.0, 0x8d5b3a, angle, true, m, 0);
+  placePHModel("crate", 1.85, x, z, angle, b1);
 }
 
 // 35 Yeni Gizlenme Çalısı
@@ -627,6 +722,13 @@ function addCrateStack(x, z, angle = 0) {
   [32,48,0x475569,ANG_HEYDAR],[-48,-46,0xec4899,ANG_NERIMAN]
 ].forEach(c => addCar(...c));
 
+
+
+// Gerçekçi 3D Kayalar (Siper)
+[[-40,-68,1.8],[-82,-12,2.1],[34,-62,1.9],[78,-12,2.0],[62,76,2.2],[-74,56,2.0],[16,82,1.7],[-14,84,1.9]].forEach(([x,z,h]) => {
+  placePHModel("rock", h, x, z, Math.random() * 6);
+  colliders.push({ cx: x, cz: z, hw: h * 0.65, hd: h * 0.65, angle: 0 });
+});
 
 // --- GERÇEKÇİ İNSAN AVATARI + 4 KIYAFET STİLİ ---
 function createNameSprite(text) {
