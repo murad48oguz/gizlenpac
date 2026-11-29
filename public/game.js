@@ -70,7 +70,7 @@ function playFxSound(fx) {
 
 // --- SAHNE, GÖKYÜZÜ KUBBESİ VE GERÇEK YANSIMA (PMREM) ---
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0xa9d6f0, 0.0046);
+scene.fog = new THREE.FogExp2(0xd89c6a, 0.0034);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 460);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -82,7 +82,7 @@ renderer.physicallyCorrectLights = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 0.9;
 document.body.appendChild(renderer.domElement);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -165,10 +165,10 @@ function updateSkyEnvironment(night) {
 }
 updateSkyEnvironment(false);
 
-const hemiLight = new THREE.HemisphereLight(0xeaf3ff, 0x4b4637, 0.72);
+const hemiLight = new THREE.HemisphereLight(0xffdfc2, 0x4a4230, 0.45);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff0dc, 1.55);
+const sunLight = new THREE.DirectionalLight(0xff9d5c, 1.45);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048; sunLight.shadow.mapSize.height = 2048;
 sunLight.shadow.camera.left = -44; sunLight.shadow.camera.right = 44;
@@ -181,18 +181,7 @@ const flashlight = new THREE.SpotLight(0xfff5cc, 0, 36, Math.PI / 5, 0.45, 1.2);
 flashlight.castShadow = true;
 scene.add(flashlight); scene.add(flashlight.target);
 
-// --- UZAK DAĞ SİLÜETİ (Vadi Çevresi) ---
-const mountainMat = new THREE.MeshStandardMaterial({ color: 0x4b6b58, roughness: 0.96, flatShading: true });
-for (let i = 0; i < 28; i++) {
-  const ang = (i / 28) * Math.PI * 2;
-  const dist = 165 + Math.random() * 45;
-  const h = 38 + Math.random() * 48;
-  const r = 34 + Math.random() * 28;
-  const mt = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mountainMat);
-  mt.position.set(Math.cos(ang) * dist, h / 2 - 2, Math.sin(ang) * dist);
-  mt.rotation.y = Math.random() * Math.PI;
-  scene.add(mt);
-}
+// (Uzak dağlar gerçek 3D engebeli arazi ve Safari Sunset ufkuyla değiştirildi)
 
 // --- YÜKSEK DETAYLI PROSEDÜREL DOKULAR ---
 function makeTex(size, drawFn, repeat = 1) {
@@ -214,6 +203,18 @@ const microBumpTex = makeTex(256, (ctx, s) => {
   ctx.putImageData(img, 0, 0);
 }, 8);
 microBumpTex.encoding = THREE.LinearEncoding;
+
+
+const foliageTex = makeTex(128, (ctx, s) => {
+  ctx.fillStyle = '#253b1e'; ctx.fillRect(0, 0, s, s);
+  for (let i = 0; i < 650; i++) {
+    const cols = ['#1b2e16', '#2f4a24', '#3d592b', '#4d5e2c', '#182613'];
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.beginPath();
+    ctx.ellipse(Math.random() * s, Math.random() * s, 4 + Math.random() * 5, 2 + Math.random() * 3, Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}, 2);
 
 const grassTex = makeTex(256, (ctx, s) => {
   ctx.fillStyle = '#477d3b'; ctx.fillRect(0, 0, s, s);
@@ -330,8 +331,48 @@ function placePHModel(slot, targetHeight, x, z, angle = 0, fallbackObj = null) {
 }
 
 // Geniş Vadi Zemini
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(460, 460), new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("grass", 60, 60), normalScale: new THREE.Vector2(0.85, 0.85), roughness: 1.0 }));
-ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// --- GERÇEKÇİ 3D ENGEBELİ ARAZİ (Heightmap + Renk Harmanlama) ---
+function getTerrainHeight(x, z) {
+  const edge = Math.max(Math.abs(x), Math.abs(z));
+  if (edge < 99) return 0; // Oynanabilir mahalle içi düz ve hatasız kalır
+  const blend = Math.min(1, (edge - 99) / 48);
+  const smooth = blend * blend * (3 - 2 * blend);
+  const hills =
+    Math.sin(x * 0.025) * Math.cos(z * 0.025) * 14 +
+    Math.sin(x * 0.06 + z * 0.04) * 5.5 +
+    Math.cos(x * 0.014 - z * 0.018) * 18 + 8;
+  return hills * smooth;
+}
+
+const groundGeo = new THREE.PlaneGeometry(480, 480, 120, 120);
+groundGeo.rotateX(-Math.PI / 2);
+const posAttr = groundGeo.attributes.position;
+const colors = [];
+const cBase = new THREE.Color();
+for (let i = 0; i < posAttr.count; i++) {
+  const vx = posAttr.getX(i);
+  const vz = posAttr.getZ(i);
+  const vy = getTerrainHeight(vx, vz);
+  posAttr.setY(i, vy);
+  // Doğal kuru ot / toprak / yeşil renk geçişi (doku tekrarını gizler)
+  const n = (Math.sin(vx * 0.055) * Math.cos(vz * 0.055) + Math.sin((vx + vz) * 0.028)) * 0.5;
+  if (n > 0.25) cBase.setHex(0xc8b27c);      // Kuru gün batımı otu
+  else if (n < -0.25) cBase.setHex(0x8e835c); // Toprak/savana yaması
+  else cBase.setHex(0xa8a66e);                // Doğal zeytin yeşili
+  colors.push(cBase.r, cBase.g, cBase.b);
+}
+groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+groundGeo.computeVertexNormals();
+
+const groundMatOpts = (typeof loadPolyHavenPBR === 'function')
+  ? { ...loadPolyHavenPBR('grass', 64, 64), normalScale: new THREE.Vector2(0.95, 0.95), roughness: 0.98, vertexColors: true }
+  : { map: grassTex, bumpMap: microBumpTex, bumpScale: 0.12, roughness: 0.98, vertexColors: true };
+
+const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial(groundMatOpts));
+ground.receiveShadow = true;
+scene.add(ground);
+
 
 const colliders = [], fadeRoofs = [], hideSpots = [], mapRoads = [], mapHouses = [], streetLights = [];
 
@@ -523,7 +564,7 @@ function addTree(x, z, sc = 1) {
     const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.08*sc,0.14*sc,1.55*sc,7), branchMat);
     branch.position.set(bx*sc,by*sc,bz*sc); branch.rotation.z = bx * 0.55; branch.rotation.x = bz * 0.35; branch.castShadow = true; g.add(branch);
   });
-  const leafMats = [0x315f37,0x3c7540,0x477f43,0x285532,0x56874a].map(c => new THREE.MeshStandardMaterial({ color:c, roughness:0.96, bumpMap:microBumpTex, bumpScale:0.025 }));
+  const leafMats = [0x5c7542, 0x4e6638, 0x6b8049, 0x465c32, 0x76854d].map(c => new THREE.MeshStandardMaterial({ color: c, map: foliageTex, roughness: 0.96, envMapIntensity: 0.48, bumpMap: microBumpTex, bumpScale: 0.06 }));
   const clusters = [
     [0,4.0,0,1.75],[-1.0,3.75,0.15,1.25],[0.95,3.8,-0.15,1.35],[0.25,4.85,0.45,1.3],[-0.35,4.75,-0.8,1.15],[0.95,4.55,0.8,1.0],[-1.0,4.55,-0.65,1.0]
   ];
@@ -537,11 +578,11 @@ function addTree(x, z, sc = 1) {
 
 function addBush(x, z, r = 2.0) {
   const g = new THREE.Group();
-  const cols = [0x1c5c32,0x28723b,0x347e3f,0x164d2a,0x43864a];
+  const cols = [0x4c6636, 0x58733e, 0x637a43, 0x42592f, 0x6f8249];
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
     const rr = i === 0 ? r * 0.46 : r * (0.34 + Math.random() * 0.18);
-    const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(rr, 1), new THREE.MeshStandardMaterial({ color: cols[i%cols.length], roughness:0.98, bumpMap:microBumpTex, bumpScale:0.025 }));
+    const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(rr, 1), new THREE.MeshStandardMaterial({ color: cols[i%cols.length], map: foliageTex, roughness: 0.96, envMapIntensity: 0.48, bumpMap: microBumpTex, bumpScale: 0.06 }));
     leaf.position.set(i===0?0:Math.cos(a)*r*0.48, rr*0.58 + Math.random()*0.22, i===0?0:Math.sin(a)*r*0.48);
     leaf.scale.set(1.0,0.78+Math.random()*0.25,1.0); leaf.rotation.set(Math.random(),Math.random()*6,Math.random()); leaf.castShadow = true; g.add(leaf);
   }
@@ -551,42 +592,119 @@ function addBush(x, z, r = 2.0) {
 
 function addCar(x, z, color, angle) {
   const g = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.15, metalness: 0.6 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.05, metalness: 0.95 });
-  const bumper = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.7 });
-  const tire = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
-  const rim = new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.18 });
 
-  const ch = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.78, 4.5), paint); ch.position.y = 0.65; ch.castShadow = true; g.add(ch);
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.68, 2.3), glass); cab.position.set(0, 1.32, -0.15); cab.castShadow = true; g.add(cab);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.1, 2.0), paint); roof.position.set(0, 1.68, -0.15); g.add(roof);
-  const windowMat = new THREE.MeshStandardMaterial({ color: 0x263b4a, metalness: 0.28, roughness: 0.16 });
-  [-1,1].forEach(side => {
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.035,0.43,1.72),windowMat); sideGlass.position.set(side*0.94,1.34,-0.15); g.add(sideGlass);
-    const doorLine = new THREE.Mesh(new THREE.BoxGeometry(0.018,0.42,1.18),new THREE.MeshStandardMaterial({color:0x30343a,roughness:0.65})); doorLine.position.set(side*1.055,0.88,-0.25); g.add(doorLine);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.035,0.055,0.28),rim); handle.position.set(side*1.07,1.02,0.2); g.add(handle);
+  const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.14, metalness: 0.68, envMapIntensity: 1.1 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0b1320, roughness: 0.05, metalness: 0.92, envMapIntensity: 1.3 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.65, metalness: 0.25 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.15, metalness: 0.95 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x141619, roughness: 0.92 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.2, metalness: 0.88 });
+
+  // Yuvarlatılmış aerodinamik gövde profili (Yan profilden Extrude)
+  const bodyShape = new THREE.Shape();
+  bodyShape.moveTo(-2.25, 0.34);
+  bodyShape.lineTo(2.22, 0.34);
+  bodyShape.quadraticCurveTo(2.38, 0.42, 2.34, 0.72);  // Ön tampon + kaput ucu
+  bodyShape.lineTo(1.22, 0.92);                        // Kaput eğimi
+  bodyShape.lineTo(0.55, 1.52);                        // Eğimli ön cam
+  bodyShape.lineTo(-0.88, 1.52);                       // Tavan
+  bodyShape.lineTo(-1.58, 0.96);                       // Eğimli arka cam
+  bodyShape.lineTo(-2.24, 0.88);                       // Bagaj
+  bodyShape.quadraticCurveTo(-2.36, 0.62, -2.25, 0.34);
+
+  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 1.84,
+    bevelEnabled: true,
+    bevelThickness: 0.11,
+    bevelSize: 0.08,
+    bevelSegments: 3
   });
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.72,0.42,0.045),windowMat); windshield.position.set(0,1.36,1.02); windshield.rotation.x=-0.12; g.add(windshield);
-  const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.7,0.38,0.04),windowMat); rearGlass.position.set(0,1.35,-1.28); rearGlass.rotation.x=0.12; g.add(rearGlass);
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.82,0.24,0.035),new THREE.MeshStandardMaterial({color:0x20262b,metalness:0.45,roughness:0.48})); grille.position.set(0,0.58,2.31); g.add(grille);
-  const fb = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.26, 0.22), bumper); fb.position.set(0, 0.38, 2.26); g.add(fb);
-  const rb = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.26, 0.22), bumper); rb.position.set(0, 0.38, -2.26); g.add(rb);
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.06), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  plate.position.set(0, 0.42, 2.36); g.add(plate);
+  bodyGeo.translate(0, 0, -0.92);
+  bodyGeo.rotateY(-Math.PI / 2); // Ön taraf +Z yönüne baksın
 
-  [-1.12, 1.12].forEach(mx => { const mir = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.22), paint); mir.position.set(mx, 1.12, 0.65); g.add(mir); });
-  const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 }), tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const bodyMesh = new THREE.Mesh(bodyGeo, paint);
+  bodyMesh.castShadow = true;
+  bodyMesh.receiveShadow = true;
+  g.add(bodyMesh);
+
+  // Koyu cam kuşağı (Ön, arka ve yan camlar)
+  const glassShape = new THREE.Shape();
+  glassShape.moveTo(1.12, 0.96);
+  glassShape.lineTo(0.52, 1.46);
+  glassShape.lineTo(-0.85, 1.46);
+  glassShape.lineTo(-1.46, 0.98);
+  glassShape.closePath();
+
+  const glassGeo = new THREE.ExtrudeGeometry(glassShape, { depth: 1.94, bevelEnabled: false });
+  glassGeo.translate(0, 0, -0.97);
+  glassGeo.rotateY(-Math.PI / 2);
+  const glassMesh = new THREE.Mesh(glassGeo, glass);
+  g.add(glassMesh);
+
+  // Tavan sütunları (A/B/C direkleri hissi için ince tavan şeridi)
+  const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.06, 1.38), paint);
+  roofCap.position.set(0, 1.59, -0.17);
+  g.add(roofCap);
+
+  // Alt marşpiyel ve ön/arka tampon difüzörleri
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.16, 4.42), trim);
+  skirt.position.set(0, 0.32, 0);
+  g.add(skirt);
+
+  // Ön panjur (Izgara) + Krom çıta + Plaka
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 0.08), trim);
+  grille.position.set(0, 0.56, 2.38);
+  g.add(grille);
+  const emblem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.04, 12), chrome);
+  emblem.rotation.x = Math.PI / 2; emblem.position.set(0, 0.58, 2.42);
+  g.add(emblem);
+  const plateF = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, 0.04), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+  plateF.position.set(0, 0.38, 2.41); g.add(plateF);
+  const plateR = plateF.clone(); plateR.position.set(0, 0.44, -2.35); g.add(plateR);
+
+  // LED Farlar & Stoplar
+  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffe49e, emissiveIntensity: 0.75, roughness: 0.1 });
+  const tlMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0xef4444, emissiveIntensity: 0.7, roughness: 0.15 });
   [-0.72, 0.72].forEach(hx => {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.08), hlMat); hl.position.set(hx, 0.72, 2.26); g.add(hl);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.08), tlMat); tl.position.set(hx, 0.72, -2.26); g.add(tl);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.12), hlMat);
+    hl.position.set(hx, 0.66, 2.34); g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.15, 0.1), tlMat);
+    tl.position.set(hx, 0.72, -2.31); g.add(tl);
   });
-  [[-1.06, 1.35], [1.06, 1.35], [-1.06, -1.35], [1.06, -1.35]].forEach(([wx, wz]) => {
-    const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.28, 12), tire); wh.rotation.z = Math.PI / 2; wh.position.set(wx, 0.4, wz); g.add(wh);
-    const rm = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.3, 8), rim); rm.rotation.z = Math.PI / 2; rm.position.set(wx, 0.4, wz); g.add(rm);
+
+  // Yan Aynalar & Kapı Kolları
+  [-1.08, 1.08].forEach(mx => {
+    const mir = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.11, 0.22), paint);
+    mir.position.set(mx, 1.02, 0.62); g.add(mir);
+    const h1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.18), chrome);
+    h1.position.set(mx * 0.96, 0.86, 0.15); g.add(h1);
+    const h2 = h1.clone(); h2.position.z = -0.65; g.add(h2);
   });
+
+  // 4 Detaylı Tekerlek (Lastik + Jant + Göbek)
+  [[-0.98, 1.38], [0.98, 1.38], [-0.98, -1.35], [0.98, -1.35]].forEach(([wx, wz]) => {
+    const wg = new THREE.Group();
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 18), tireMat);
+    tire.rotation.z = Math.PI / 2; tire.castShadow = true; wg.add(tire);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.3, 14), rimMat);
+    rim.rotation.z = Math.PI / 2; wg.add(rim);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.32, 10), trim);
+    hub.rotation.z = Math.PI / 2; wg.add(hub);
+    wg.position.set(wx, 0.38, wz);
+    g.add(wg);
+  });
+
+  // Arabanın yere tam oturması için yumuşak alt temas gölgesi
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.5, 4.9),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.y = 0.048;
+  g.add(shadowPlane);
 
   g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
-  colliders.push({ cx: x, cz: z, hw: 1.15, hd: 2.3, angle });
+  colliders.push({ cx: x, cz: z, hw: 1.12, hd: 2.38, angle });
 }
 
 function addBench(x, z, angle) {
@@ -724,11 +842,123 @@ function addCrateStack(x, z, angle = 0) {
 
 
 
-// Gerçekçi 3D Kayalar (Siper)
-[[-40,-68,1.8],[-82,-12,2.1],[34,-62,1.9],[78,-12,2.0],[62,76,2.2],[-74,56,2.0],[16,82,1.7],[-14,84,1.9]].forEach(([x,z,h]) => {
+// Gerçekçi Dev 3D Kayalar (Büyük Saklanma Siperleri)
+[
+  [-40,-68,4.2],[-82,-12,4.8],[34,-62,4.4],[78,-12,4.6],[62,76,5.0],[-74,56,4.5],[16,82,3.9],[-14,84,4.3],
+  [-22,-42,3.8],[44,-28,4.1],[32,18,3.9],[-32,26,4.2],[66,36,4.6],[-66,-34,4.4]
+].forEach(([x,z,h]) => {
   placePHModel("rock", h, x, z, Math.random() * 6);
-  colliders.push({ cx: x, cz: z, hw: h * 0.65, hd: h * 0.65, angle: 0 });
+  colliders.push({ cx: x, cz: z, hw: h * 0.52, hd: h * 0.52, angle: 0 });
 });
+
+
+// --- 4.500+ GERÇEK 3D OT KÜMESİ (InstancedMesh) ---
+
+function addInstancedGrass() {
+  // Şeffaf arkaplanlı gerçekçi ince ot yaprağı dokusu
+  const gc = document.createElement('canvas'); gc.width = 128; gc.height = 128;
+  const gctx = gc.getContext('2d');
+  gctx.clearRect(0, 0, 128, 128);
+  for (let i = 0; i < 22; i++) {
+    const bx = 14 + Math.random() * 100;
+    const h = 48 + Math.random() * 72;
+    const lean = (Math.random() - 0.5) * 32;
+    const grad = gctx.createLinearGradient(bx, 128, bx + lean, 128 - h);
+    grad.addColorStop(0, '#5c6134');
+    grad.addColorStop(0.6, '#7f8545');
+    grad.addColorStop(1, '#b5a85c');
+    gctx.fillStyle = grad;
+    gctx.beginPath();
+    gctx.moveTo(bx - 3.5, 128);
+    gctx.quadraticCurveTo(bx + lean * 0.4, 128 - h * 0.5, bx + lean, 128 - h);
+    gctx.quadraticCurveTo(bx + lean * 0.4 + 2.5, 128 - h * 0.5, bx + 3.5, 128);
+    gctx.closePath();
+    gctx.fill();
+  }
+  const bladeTex = new THREE.CanvasTexture(gc);
+  bladeTex.encoding = THREE.sRGBEncoding;
+
+  // Çapraz 2 düzlem (X şeklinde gerçek oyun otu)
+  const p1 = new THREE.PlaneGeometry(0.95, 0.72);
+  p1.translate(0, 0.36, 0);
+  const p2 = p1.clone();
+  p2.rotateY(Math.PI / 2);
+
+  const pos1 = p1.attributes.position.array, pos2 = p2.attributes.position.array;
+  const uv1 = p1.attributes.uv.array, uv2 = p2.attributes.uv.array;
+  const idx1 = p1.index.array, idx2 = p2.index.array;
+  const mergedPos = new Float32Array(pos1.length + pos2.length);
+  mergedPos.set(pos1, 0); mergedPos.set(pos2, pos1.length);
+  const mergedUv = new Float32Array(uv1.length + uv2.length);
+  mergedUv.set(uv1, 0); mergedUv.set(uv2, uv1.length);
+  const vCount1 = pos1.length / 3;
+  const mergedIdx = new Uint16Array(idx1.length + idx2.length);
+  mergedIdx.set(idx1, 0);
+  for (let i = 0; i < idx2.length; i++) mergedIdx[idx1.length + i] = idx2[i] + vCount1;
+
+  const tuftGeo = new THREE.BufferGeometry();
+  tuftGeo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+  tuftGeo.setAttribute('uv', new THREE.BufferAttribute(mergedUv, 2));
+  tuftGeo.setIndex(new THREE.BufferAttribute(mergedIdx, 1));
+  tuftGeo.computeVertexNormals();
+
+  const tuftMat = new THREE.MeshStandardMaterial({
+    map: bladeTex,
+    alphaTest: 0.38,
+    roughness: 0.95,
+    envMapIntensity: 0.55,
+    side: THREE.DoubleSide
+  });
+
+  const COUNT = 4500;
+  const inst = new THREE.InstancedMesh(tuftGeo, tuftMat, COUNT);
+  inst.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  const palette = [0xbdb47a, 0x9fa365, 0x8a9155, 0xc7b575, 0x7c854c];
+
+  const isBlocked = (x, z) => {
+    if (Math.hypot(x, z) < 10.5) return true;
+    for (const r of mapRoads) {
+      const dx = x - r.cx, dz = z - r.cz, cs = Math.cos(r.angle), sn = Math.sin(r.angle);
+      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+      if (Math.abs(lx) < r.w / 2 + 2.2 && Math.abs(lz) < r.l / 2) return true;
+    }
+    for (const h of mapHouses) {
+      const dx = x - h.cx, dz = z - h.cz, cs = Math.cos(h.angle), sn = Math.sin(h.angle);
+      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+      if (Math.abs(lx) < h.w / 2 + 1.1 && Math.abs(lz) < h.d / 2 + 1.1) return true;
+    }
+    return false;
+  };
+
+  let placed = 0, tries = 0;
+  while (placed < COUNT && tries < COUNT * 6) {
+    tries++;
+    const x = (Math.random() - 0.5) * 280;
+    const z = (Math.random() - 0.5) * 280;
+    if (Math.abs(x) < 100 && Math.abs(z) < 100 && isBlocked(x, z)) continue;
+
+    const y = getTerrainHeight(x, z);
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+    const sc = 0.65 + Math.random() * 0.75;
+    dummy.scale.set(sc, sc * (0.75 + Math.random() * 0.5), sc);
+    dummy.updateMatrix();
+    inst.setMatrixAt(placed, dummy.matrix);
+
+    col.setHex(palette[placed % palette.length]);
+    inst.setColorAt(placed, col);
+    placed++;
+  }
+  inst.count = placed;
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  scene.add(inst);
+}
+
+addInstancedGrass();
 
 // --- GERÇEKÇİ İNSAN AVATARI + 4 KIYAFET STİLİ ---
 function createNameSprite(text) {
@@ -920,13 +1150,13 @@ function addLog(text) {
 function applyDayNight(night) {
   isNight = night;
   updateSkyEnvironment(night);
-  scene.fog.color = new THREE.Color(night ? 0x070b14 : 0xa9d6f0);
-  scene.fog.density = night ? 0.015 : 0.0046;
-  hemiLight.intensity = night ? 0.22 : 0.72;
-  hemiLight.color.setHex(night ? 0x8096c5 : 0xeaf3ff);
+  scene.fog.color = new THREE.Color(night ? 0x070b14 : 0xd89c6a);
+  scene.fog.density = night ? 0.015 : 0.0034;
+  hemiLight.intensity = night ? 0.28 : 0.45;
+  hemiLight.color.setHex(night ? 0x8096c5 : 0xffd7b0);
   hemiLight.groundColor.setHex(night ? 0x111827 : 0x4b4637);
-  sunLight.intensity = night ? 0.08 : 1.55;
-  sunLight.color.setHex(night ? 0x9eb7ff : 0xfff0dc);
+  sunLight.intensity = night ? 0.08 : 1.45;
+  sunLight.color.setHex(night ? 0x9eb7ff : 0xffb46b);
   streetLights.forEach(l => l.intensity = night ? 2.4 : 0);
   document.getElementById('night-btn').textContent = night ? '☀️ Gündüz Modu' : '🌙 Gece Modu';
 }
@@ -1295,7 +1525,7 @@ function animate(now) {
     banner.textContent = '🌿 GİZLENDİN';
   } else banner.style.display = 'none';
 
-  sunLight.position.set(myState.x + 28, 46, myState.z + 24);
+  sunLight.position.set(myState.x + 48, 22, myState.z - 32);
   sunLight.target.position.set(myState.x, 0, myState.z);
 
   if (myState.ufo) {
