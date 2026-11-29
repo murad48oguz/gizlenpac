@@ -140,18 +140,28 @@ wss.on('connection', (ws) => {
           id: 'decoy_' + Math.random().toString(36).slice(2, 8),
           ownerId: currentPlayer.id, name: currentPlayer.name, gender: currentPlayer.gender,
           outfit: currentPlayer.outfit, color: currentPlayer.color, skin: currentPlayer.skin,
-          x: currentPlayer.x, z: currentPlayer.z, rotY: currentPlayer.rotY, ttl: 15
+          x: currentPlayer.x, z: currentPlayer.z, rotY: currentPlayer.rotY, targetRotY: currentPlayer.rotY, state: "walk", stateTimer: 1.5, moving: true, ttl: 18
         });
         ws.send(JSON.stringify({ type: 'fx', fx: 'decoy_spawn' }));
       } else if (pwr === 'slow') {
         currentPlayer.coins -= price;
-        const speed = 34;
+        const speed = 42;
+        let aimAngle = currentPlayer.rotY;
+        let bestDist = 30;
+        for (const p of currentRoom.players.values()) {
+          if (p.id === currentPlayer.id || p.role === 'caught' || p.ufoTimer > 0 || p.invisTimer > 0) continue;
+          const d = Math.hypot(p.x - currentPlayer.x, p.z - currentPlayer.z);
+          if (d < bestDist) {
+            bestDist = d;
+            aimAngle = Math.atan2(p.x - currentPlayer.x, p.z - currentPlayer.z);
+          }
+        }
         currentRoom.projectiles.push({
           id: 'prj_' + Math.random().toString(36).slice(2, 7),
           ownerId: currentPlayer.id,
-          x: currentPlayer.x + Math.sin(currentPlayer.rotY) * 1.1,
-          z: currentPlayer.z + Math.cos(currentPlayer.rotY) * 1.1,
-          vx: Math.sin(currentPlayer.rotY) * speed, vz: Math.cos(currentPlayer.rotY) * speed, ttl: 1.5
+          x: currentPlayer.x + Math.sin(aimAngle) * 1.1,
+          z: currentPlayer.z + Math.cos(aimAngle) * 1.1,
+          vx: Math.sin(aimAngle) * speed, vz: Math.cos(aimAngle) * speed, ttl: 1.4
         });
         broadcast(currentRoom, { type: 'fx', fx: 'shoot', x: currentPlayer.x, z: currentPlayer.z });
       } else if (pwr === 'smoke') {
@@ -206,9 +216,42 @@ setInterval(() => {
     if (room.players.size === 0) continue;
 
     for (let i = room.decoys.length - 1; i >= 0; i--) {
-      const d = room.decoys[i]; d.ttl -= dt;
-      d.x = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, d.x + Math.sin(d.rotY) * 2.2 * dt));
-      d.z = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, d.z + Math.cos(d.rotY) * 2.2 * dt));
+      const d = room.decoys[i];
+      d.ttl -= dt;
+      d.stateTimer -= dt;
+      if (d.stateTimer <= 0) {
+        const r = Math.random();
+        if (r < 0.22) {
+          d.state = "pause";
+          d.stateTimer = 0.8 + Math.random() * 1.4;
+          d.targetRotY = d.rotY + (Math.random() - 0.5) * 2.2;
+        } else if (r < 0.55) {
+          d.state = "sprint";
+          d.stateTimer = 1.2 + Math.random() * 1.8;
+          d.targetRotY = d.rotY + (Math.random() - 0.5) * 1.4;
+        } else {
+          d.state = "walk";
+          d.stateTimer = 1.5 + Math.random() * 2.2;
+          d.targetRotY = d.rotY + (Math.random() - 0.5) * 1.8;
+        }
+      }
+      // Harita sınırına yaklaşırsa içeri dön
+      if (Math.abs(d.x) > MAP_LIMIT - 8 || Math.abs(d.z) > MAP_LIMIT - 8) {
+        d.targetRotY = Math.atan2(-d.x, -d.z);
+        d.state = "walk";
+      }
+      // Yumuşak dönüş
+      let diff = d.targetRotY - d.rotY;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      d.rotY += diff * 5 * dt;
+
+      const spd = d.state === "sprint" ? 13.5 : (d.state === "walk" ? 9.2 : 0);
+      d.moving = spd > 0;
+      if (d.moving) {
+        d.x = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, d.x + Math.sin(d.rotY) * spd * dt));
+        d.z = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, d.z + Math.cos(d.rotY) * spd * dt));
+      }
       if (d.ttl <= 0) room.decoys.splice(i, 1);
     }
     for (let i = room.smokes.length - 1; i >= 0; i--) {
@@ -220,7 +263,7 @@ setInterval(() => {
       let hit = false;
       for (const p of room.players.values()) {
         if (p.id === pr.ownerId || p.role === 'caught' || p.ufoTimer > 0) continue;
-        if (Math.hypot(p.x - pr.x, p.z - pr.z) < 1.9) {
+        if (Math.hypot(p.x - pr.x, p.z - pr.z) < 2.4) {
           p.slowTimer = 5.0; hit = true;
           broadcast(room, { type: 'fx', fx: 'slow_hit', x: p.x, z: p.z });
           broadcast(room, { type: 'system', text: `❄️ ${p.name} buz silahıyla vuruldu! 5 saniye yavaşladı!` });
@@ -281,7 +324,7 @@ setInterval(() => {
     broadcast(room, {
       type: 'state', state: room.state, isNight: room.isNight,
       timer: Math.max(0, Math.ceil(room.timer)), winner: room.winner,
-      decoys: room.decoys.map(d => ({ id: d.id, name: d.name, gender: d.gender, outfit: d.outfit, x: +d.x.toFixed(2), z: +d.z.toFixed(2), rotY: +d.rotY.toFixed(2), color: d.color, skin: d.skin })),
+      decoys: room.decoys.map(d => ({ id: d.id, name: d.name, gender: d.gender, outfit: d.outfit, x: +d.x.toFixed(2), z: +d.z.toFixed(2), rotY: +d.rotY.toFixed(2), moving: Boolean(d.moving), color: d.color, skin: d.skin })),
       smokes: room.smokes.map(s => ({ id: s.id, x: +s.x.toFixed(1), z: +s.z.toFixed(1) })),
       projectiles: room.projectiles.map(pr => ({ id: pr.id, x: +pr.x.toFixed(2), z: +pr.z.toFixed(2) })),
       players: Array.from(room.players.values()).map(p => ({
