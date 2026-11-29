@@ -16,8 +16,6 @@ const SEEKING_TIME = 180;
 const MAP_LIMIT = 98;
 const BASE_RADIUS = 5.2;
 
-const COLORS = [0x00d1ff, 0x6c5ce7, 0x00b894, 0xfdcb6e, 0xe84393, 0xff7675, 0x55efc4, 0x74b9ff, 0xff9f43, 0xa29bfe];
-
 const SHOP_PRICES = {
   skin_mask: 150, skin_crown: 250, skin_neon: 300,
   trail_fire: 180, trail_star: 200,
@@ -75,17 +73,19 @@ wss.on('connection', (ws) => {
     if (data.type === 'join') {
       const roomCode = (data.room || '1001').toUpperCase().slice(0, 8);
       const name = (data.name || 'Oyuncu').trim().slice(0, 14) || 'Oyuncu';
+      const gender = data.gender === 'female' ? 'female' : 'male';
+      const outfit = ['street', 'tactical', 'formal', 'sport'].includes(data.outfit) ? data.outfit : 'street';
+      const color = Number(data.color) || 0x2563eb;
       currentRoom = getOrCreateRoom(roomCode);
 
       const id = Math.random().toString(36).slice(2, 9);
       currentPlayer = {
-        id, name, ws,
+        id, name, gender, outfit, color, ws,
         x: (Math.random() - 0.5) * 12, z: (Math.random() - 0.5) * 12, rotY: 0,
         role: currentRoom.state === 'lobby' ? 'hider' : 'caught',
         hidden: false, spotted: false,
         safeTimer: 0, invisTimer: 0, slowTimer: 0, ufoTimer: 0,
-        coins: 500, skin: 'none', trail: 'none', finisher: 'none', owned: [],
-        color: COLORS[currentRoom.players.size % COLORS.length]
+        coins: 500, skin: 'none', trail: 'none', finisher: 'none', owned: []
       };
 
       currentRoom.players.set(id, currentPlayer);
@@ -138,9 +138,9 @@ wss.on('connection', (ws) => {
         currentPlayer.coins -= price;
         currentRoom.decoys.push({
           id: 'decoy_' + Math.random().toString(36).slice(2, 8),
-          ownerId: currentPlayer.id, name: currentPlayer.name,
-          x: currentPlayer.x, z: currentPlayer.z, rotY: currentPlayer.rotY,
-          color: currentPlayer.color, skin: currentPlayer.skin, ttl: 15
+          ownerId: currentPlayer.id, name: currentPlayer.name, gender: currentPlayer.gender,
+          outfit: currentPlayer.outfit, color: currentPlayer.color, skin: currentPlayer.skin,
+          x: currentPlayer.x, z: currentPlayer.z, rotY: currentPlayer.rotY, ttl: 15
         });
         ws.send(JSON.stringify({ type: 'fx', fx: 'decoy_spawn' }));
       } else if (pwr === 'slow') {
@@ -160,7 +160,7 @@ wss.on('connection', (ws) => {
         broadcast(currentRoom, { type: 'fx', fx: 'smoke', x: currentPlayer.x, z: currentPlayer.z });
       } else if (pwr === 'ufo' && currentPlayer.role === 'seeker' && currentPlayer.ufoTimer <= 0) {
         currentPlayer.coins -= price;
-        currentPlayer.ufoTimer = 12; // 12 saniye havadan tarama
+        currentPlayer.ufoTimer = 12;
         broadcast(currentRoom, { type: 'fx', fx: 'ufo', x: currentPlayer.x, z: currentPlayer.z });
         broadcast(currentRoom, { type: 'system', text: `🛸 Ebe ${currentPlayer.name} UFO'ya bindi! Mahalleyi gökyüzünden tarıyor!` });
       }
@@ -259,7 +259,6 @@ setInterval(() => {
         }
       }
 
-      // Ebe sadece yerdeyken (UFO'da değilken) SOBE yapabilir
       for (const s of seekers) {
         if (s.ufoTimer <= 0 && Math.hypot(s.x, s.z) <= BASE_RADIUS) {
           const spottedHiders = hiders.filter(h => h.spotted);
@@ -282,11 +281,11 @@ setInterval(() => {
     broadcast(room, {
       type: 'state', state: room.state, isNight: room.isNight,
       timer: Math.max(0, Math.ceil(room.timer)), winner: room.winner,
-      decoys: room.decoys.map(d => ({ id: d.id, name: d.name, x: +d.x.toFixed(2), z: +d.z.toFixed(2), rotY: +d.rotY.toFixed(2), color: d.color, skin: d.skin })),
+      decoys: room.decoys.map(d => ({ id: d.id, name: d.name, gender: d.gender, outfit: d.outfit, x: +d.x.toFixed(2), z: +d.z.toFixed(2), rotY: +d.rotY.toFixed(2), color: d.color, skin: d.skin })),
       smokes: room.smokes.map(s => ({ id: s.id, x: +s.x.toFixed(1), z: +s.z.toFixed(1) })),
       projectiles: room.projectiles.map(pr => ({ id: pr.id, x: +pr.x.toFixed(2), z: +pr.z.toFixed(2) })),
       players: Array.from(room.players.values()).map(p => ({
-        id: p.id, name: p.name, x: +p.x.toFixed(2), z: +p.z.toFixed(2), rotY: +p.rotY.toFixed(2),
+        id: p.id, name: p.name, gender: p.gender, outfit: p.outfit, x: +p.x.toFixed(2), z: +p.z.toFixed(2), rotY: +p.rotY.toFixed(2),
         role: p.role, hidden: p.hidden, spotted: p.spotted,
         safe: p.safeTimer > 0, invis: p.invisTimer > 0, slowed: p.slowTimer > 0, ufo: p.ufoTimer > 0,
         coins: p.coins, skin: p.skin, trail: p.trail, finisher: p.finisher, color: p.color
@@ -296,4 +295,4 @@ setInterval(() => {
 }, 1000 / TICK_RATE);
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Saklambaç 3D (UFO & VIP Sürümü) çalışıyor: http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Saklambaç 3D (Gerçekçi Mahalle & Kıyafetler) çalışıyor: http://localhost:${PORT}`));
