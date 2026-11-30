@@ -76,11 +76,11 @@ const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerH
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.domElement.id = 'game-canvas';
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(1);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.physicallyCorrectLights = false;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.9;
 document.body.appendChild(renderer.domElement);
@@ -170,7 +170,7 @@ scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xff9d5c, 1.45);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.width = 2048; sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.mapSize.width = 1024; sunLight.shadow.mapSize.height = 1024;
 sunLight.shadow.camera.left = -44; sunLight.shadow.camera.right = 44;
 sunLight.shadow.camera.top = 44; sunLight.shadow.camera.bottom = -44;
 sunLight.shadow.near = 5; sunLight.shadow.camera.far = 125;
@@ -178,7 +178,7 @@ sunLight.shadow.bias = -0.0005;
 scene.add(sunLight); scene.add(sunLight.target);
 
 const flashlight = new THREE.SpotLight(0xfff5cc, 0, 36, Math.PI / 5, 0.45, 1.2);
-flashlight.castShadow = true;
+flashlight.castShadow = false;
 scene.add(flashlight); scene.add(flashlight.target);
 
 // (Uzak dağlar gerçek 3D engebeli arazi ve Safari Sunset ufkuyla değiştirildi)
@@ -275,7 +275,7 @@ const awningStripeTex = makeTex(128, (ctx, s) => {
 
 // --- POLY HAVEN GERÇEK PBR DOKU YÜKLEYİCİ ---
 const phLoader = new THREE.TextureLoader();
-const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
+const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
 function loadPHTex(url, rx, ry, isColor) {
   const t = phLoader.load(url);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -295,6 +295,69 @@ function loadPolyHavenPBR(name, rx = 1, ry = 1) {
 
 // --- POLY HAVEN GERÇEK 3D MODEL (.gltf) YÜKLEYİCİ ---
 const gltfLoader = new THREE.GLTFLoader();
+const dracoLoader = new THREE.DRACOLoader();
+dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.4.1/');
+gltfLoader.setDRACOLoader(dracoLoader);
+
+const customGLBCache = {};
+const customGLBQueue = {};
+
+function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj) {
+  const url = '/assets/models/' + filename;
+  const attach = (template) => {
+    const clone = template.clone();
+    clone.position.set(x, 0, z);
+    clone.rotation.y = angle;
+    scene.add(clone);
+    if (fallbackObj) {
+      fallbackObj.visible = false;
+      const _pc = parkedCars.find(p => p.mesh === fallbackObj);
+      if (_pc) _pc.loadedClone = clone;
+    }
+  };
+
+  if (customGLBCache[url] === 'missing') return;
+  if (customGLBCache[url]) { attach(customGLBCache[url]); return; }
+
+  if (!customGLBQueue[url]) {
+    customGLBQueue[url] = [attach];
+    gltfLoader.load(url, (gltf) => {
+      const root = gltf.scene;
+      root.traverse(n => {
+        if (n.isMesh) {
+          n.castShadow = true;
+          n.receiveShadow = true;
+        }
+      });
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      // X ve Z ekseninde ortala, tabanı y=0'a oturt
+      root.position.x -= center.x;
+      root.position.z -= center.z;
+      root.position.y -= box.min.y;
+
+      const refDim = fitAxis === 'maxXZ' ? Math.max(size.x, size.z) : size.y;
+      const scale = targetSize / (refDim || 1);
+
+      const wrapper = new THREE.Group();
+      wrapper.add(root);
+      wrapper.scale.setScalar(scale);
+
+      customGLBCache[url] = wrapper;
+      customGLBQueue[url].forEach(fn => fn(wrapper));
+      customGLBQueue[url] = [];
+    }, undefined, () => {
+      customGLBCache[url] = 'missing';
+      customGLBQueue[url] = [];
+    });
+  } else {
+    customGLBQueue[url].push(attach);
+  }
+}
 const phModelCache = {};
 const phModelQueue = {};
 
@@ -314,11 +377,16 @@ function placePHModel(slot, targetHeight, x, z, angle = 0, fallbackObj = null) {
       const root = gltf.scene;
       root.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
       const box = new THREE.Box3().setFromObject(root);
-      const size = new THREE.Vector3(); box.getSize(size);
-      const scale = targetHeight / (size.y || 1);
-      root.scale.setScalar(scale);
-      const scaledBox = new THREE.Box3().setFromObject(root);
-      root.position.y = -scaledBox.min.y;
+      const size = new THREE.Vector3(); const center = new THREE.Vector3();
+      box.getSize(size); box.getCenter(center);
+      root.position.x -= center.x; root.position.z -= center.z; root.position.y -= box.min.y;
+      const refDim = slot === "crate" ? Math.max(size.x, size.y, size.z) : size.y;
+      const scale = (slot === "crate" ? 2.1 : targetHeight) / (refDim || 1);
+      const holder = new THREE.Group(); holder.add(root); holder.scale.setScalar(scale);
+      phModelCache[slot] = holder;
+      phModelQueue[slot].forEach(fn => fn(holder));
+      phModelQueue[slot] = [];
+      return;
       const wrapper = new THREE.Group();
       wrapper.add(root);
       phModelCache[slot] = wrapper;
@@ -374,7 +442,8 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 
-const colliders = [], fadeRoofs = [], hideSpots = [], mapRoads = [], mapHouses = [], streetLights = [];
+const parkedCars = [];
+const colliders = [], fadeRoofs = [], hideSpots = [], mapRoads = [], mapHouses = [], streetLights = [], nightWindowMats = [], lampCones = [];
 
 function addBox(cx, cz, w, h, d, color, angle = 0, hasCollision = true, matOverride = null, yOffset = 0) {
   const mat = matOverride || new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
@@ -474,7 +543,9 @@ function addBuilding(cx, cz, w, d, angle, wallColor, roofColor, label = '', heig
   const t = 0.55, doorW = 2.8, cos = Math.cos(angle), sin = Math.sin(angle);
   const toW = (lx, lz) => ({ x: cx + lx * cos + lz * sin, z: cz - lx * sin + lz * cos });
   const wMat = new THREE.MeshStandardMaterial({ color: wallColor, ...loadPolyHavenPBR("plaster", 2, 1), normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.94 });
-  const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.08, metalness: 0.9 });
+  const isLitHouse = Math.random() < 0.72;
+  const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.08, metalness: 0.9, emissive: 0xffb347, emissiveIntensity: 0 });
+  if (isLitHouse) nightWindowMats.push(winGlassMat);
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
 
   let p = toW(0, -d / 2); addBox(p.x, p.z, w, height, t, wallColor, angle, true, wMat);
@@ -573,6 +644,7 @@ function addTree(x, z, sc = 1) {
     crown.position.set(lx*sc,ly*sc,lz*sc); crown.scale.set(1.0,0.88,1.08); crown.rotation.set(i*0.17,i*0.73,i*0.11); crown.castShadow = true; crown.receiveShadow = true; g.add(crown);
   });
   g.position.set(x, 0, z); scene.add(g);
+  // Eski ağaçlar görünür kalır
   colliders.push({ cx: x, cz: z, hw: 0.48, hd: 0.48, angle: 0 });
 }
 
@@ -587,6 +659,7 @@ function addBush(x, z, r = 2.0) {
     leaf.scale.set(1.0,0.78+Math.random()*0.25,1.0); leaf.rotation.set(Math.random(),Math.random()*6,Math.random()); leaf.castShadow = true; g.add(leaf);
   }
   g.position.set(x, 0, z); scene.add(g);
+  placeCustomGLB('bush.glb', r * 1.15, 'y', x, z, Math.random() * Math.PI * 2, g);
   hideSpots.push({ x, z, radius: r, group: g, phase: Math.random() * 6 });
 }
 
@@ -704,7 +777,18 @@ function addCar(x, z, color, angle) {
   g.add(shadowPlane);
 
   g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
-  colliders.push({ cx: x, cz: z, hw: 1.12, hd: 2.38, angle });
+  const _cars = ['car.glb', 'car2.glb', 'car3.glb', 'car4.glb', 'car5.glb'];
+  window._ci = window._ci || 0;
+  const _mIdx = window._ci++ % _cars.length;
+  const _carSlot = new THREE.Group();
+  _carSlot.position.set(x, 0, z);
+  _carSlot.rotation.y = angle;
+  scene.add(_carSlot);
+  placeCustomGLB(_cars[_mIdx], _cars[_mIdx] === 'car5.glb' ? 7.2 : 4.8, 'maxXZ', x, z, angle, g);
+  // placeCustomGLB scene'e eklediği klonu _carSlot içine de bağlamak için küçük kanca:
+  const _colRef = { cx: x, cz: z, hw: 1.12, hd: 2.38, angle };
+  colliders.push(_colRef);
+  parkedCars.push({ x, z, rotY: angle, modelIdx: _mIdx, mesh: g, slot: _carSlot, col: _colRef, hidden: false });
 }
 
 function addBench(x, z, angle) {
@@ -735,10 +819,20 @@ function addHydrant(x, z) {
 function addStreetLamp(x, z) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 5.4, 8), new THREE.MeshStandardMaterial({ color: 0x27303f, metalness: 0.6 }));
   pole.position.set(x, 2.7, z); pole.castShadow = true; scene.add(pole);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffeaa7 }));
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffeaa7 }));
   bulb.position.set(x, 5.5, z); scene.add(bulb);
-  const pl = new THREE.PointLight(0xffcf70, 0, 28); pl.position.set(x, 5.2, z); scene.add(pl);
+  const pl = new THREE.PointLight(0xffc966, 0, 32); pl.position.set(x, 5.2, z); scene.add(pl);
   streetLights.push(pl);
+
+  // Hacimsel ışık konisi (Volumetric light beam)
+  const cone = new THREE.Mesh(
+    new THREE.ConeGeometry(4.2, 5.5, 18, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0.085, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  cone.position.set(x, 2.75, z);
+  cone.visible = false;
+  scene.add(cone);
+  lampCones.push(cone);
 }
 
 // Mahalle Yerleşimi
@@ -826,10 +920,10 @@ function addCrateStack(x, z, angle = 0) {
   [36,68,0x8e44ad],[84,56,0xd35400],[-62,52,0x27ae60],[-84,76,0xf39c12]
 ].forEach(([x,z,c]) => addCanopy(x, z, c));
 
-// 10 Ahşap Kargo Sandığı Yığını (Siper)
+// 10 Ahşap Kargo Sandığı Yığını (Yoldan ve arabalardan uzak güvenli noktalar)
 [
-  [-18,-36,0.3],[-54,-58,0.8],[32,-30,-0.4],[68,-12,0.5],[34,38,0.2],
-  [66,46,-0.3],[-34,14,0.4],[-64,40,-0.5],[-12,40,0.2],[4,66,0.1]
+  [-22,-42,0.3],[-54,-58,0.8],[32,-30,-0.4],[68,-12,0.5],[34,38,0.2],
+  [66,46,-0.3],[-34,14,0.4],[-64,40,-0.5],[-26,46,0.2],[20,74,0.1]
 ].forEach(([x,z,a]) => addCrateStack(x, z, a));
 
 // 8 Yeni Park Edilmiş Araba
@@ -912,7 +1006,7 @@ function addInstancedGrass() {
 
   const COUNT = 4500;
   const inst = new THREE.InstancedMesh(tuftGeo, tuftMat, COUNT);
-  inst.receiveShadow = true;
+  inst.receiveShadow = false;
 
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
@@ -959,6 +1053,208 @@ function addInstancedGrass() {
 }
 
 addInstancedGrass();
+
+
+// --- EXTRA_GLB_TREES: 4 Yeni .glb Ağaç Modelini Ekstra Olarak Dağıt ---
+(function addExtraGLBTrees() {
+  const _trees = ['tree.glb', 'tree2.glb', 'tree3.glb', 'tree4.glb'];
+  const coords = [
+    [-46,-16],[-76,-26],[-48,-64],[-18,-78],[12,-58],[48,-52],[84,-24],[82,-68],
+    [36,-4],[66,6],[84,28],[52,48],[78,56],[36,78],[14,76],[-12,72],
+    [-46,52],[-76,46],[-82,12],[-66,-8],[-34,-30],[26,38],[-24,36],[54,-74]
+  ];
+  coords.forEach(([x, z], i) => {
+    const sc = 0.9 + (i % 3) * 0.2;
+    placeCustomGLB(_trees[i % _trees.length], 6.8 * sc, 'y', x, z, (i * 1.7) % (Math.PI * 2), null);
+    colliders.push({ cx: x, cz: z, hw: 0.55, hd: 0.55, angle: 0 });
+  });
+})();
+
+
+// --- EXTRA_GLB_HOUSES: Yeni Eklenen 2 Ev Modeli (Diğer objelere dokunmaz) ---
+(function addExtraGLBHouses() {
+  const _houses = ["house1.glb"];
+  const spots = [
+    [-82, -80, 0.4, 13],
+    [82, -82, -0.6, 14],
+    [82, 82, 2.5, 13],
+    [-82, 80, 1.1, 14],
+    [84, 4, -1.5, 13],
+    [-84, -4, 1.5, 14]
+  ];
+  spots.forEach(([x, z, ang, size], i) => {
+    placeCustomGLB(_houses[i % _houses.length], size, "maxXZ", x, z, ang, null);
+    colliders.push({ cx: x, cz: z, hw: size * 0.44, hd: size * 0.44, angle: ang });
+    mapHouses.push({ cx: x, cz: z, w: size * 0.85, d: size * 0.85, angle: ang, color: 0xb45309 });
+  });
+})();
+
+
+// --- EXTRA_BIG_BUILDINGS: Big Building by Quaternius ---
+(function addBigBuildings() {
+  const spots = [
+    [4, -84, 0, 18],
+    [-4, 84, Math.PI, 18],
+    [84, -46, -Math.PI / 2, 17]
+  ];
+  spots.forEach(([x, z, ang, size]) => {
+    placeCustomGLB("big_building.glb", size, "maxXZ", x, z, ang, null);
+    colliders.push({ cx: x, cz: z, hw: size * 0.45, hd: size * 0.45, angle: ang });
+    mapHouses.push({ cx: x, cz: z, w: size * 0.85, d: size * 0.85, angle: ang, color: 0x7f1d1d });
+  });
+})();
+// --- FIX_ALL_OVERLAPS: İç Mekân Ev İçindeki Çalı/Ağaçları ve Yoldaki Engelleri Temizle ---
+(function cleanOverlaps() {
+  const houseX = -56, houseZ = -12;
+
+  // Yol hattına veya ev içine giren ağaç/çalı objelerini sahneden temizle
+  const toRemove = [];
+  scene.traverse(obj => {
+    if (obj === scene || obj === ground || obj === skyMesh) return;
+    if (!obj.parent || obj.parent !== scene) return;
+    const p = obj.position;
+    if (!p || (p.x === 0 && p.z === 0)) return;
+
+    // 1. House interior içindeki çalı veya ağaç
+    const dHouse = Math.hypot(p.x - houseX, p.z - houseZ);
+    if (dHouse < 11.5) {
+      // Sadece evin kendisi (house_interior) kalsın; küçük çalı/ağaçları kaldır
+      const box = new THREE.Box3().setFromObject(obj);
+      const sz = new THREE.Vector3(); box.getSize(sz);
+      const maxDim = Math.max(sz.x, sz.y, sz.z);
+      if (maxDim > 0 && maxDim < 11) {
+        toRemove.push(obj);
+        return;
+      }
+    }
+
+    // 2. Asfalt yol üstüne taşan ağaç/çalıları kenara çek
+    for (const r of mapRoads) {
+      const dx = p.x - r.cx, dz = p.z - r.cz;
+      const cs = Math.cos(r.angle), sn = Math.sin(r.angle);
+      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+      if (Math.abs(lx) < r.w / 2 + 2.4 && Math.abs(lz) < r.l / 2 + 1.0) {
+        const box = new THREE.Box3().setFromObject(obj);
+        const sz = new THREE.Vector3(); box.getSize(sz);
+        const maxDim = Math.max(sz.x, sz.y, sz.z);
+        if (maxDim > 0 && maxDim < 10) {
+          const sign = lx >= 0 ? 1 : -1;
+          const targetLx = sign * (r.w / 2 + 4.8);
+          obj.position.x = r.cx + targetLx * cs + lz * sn;
+          obj.position.z = r.cz - targetLx * sn + lz * cs;
+        }
+      }
+    }
+  });
+
+  toRemove.forEach(o => scene.remove(o));
+
+  // hideSpots listesinden ev içine düşen çalıları çıkar
+  for (let i = hideSpots.length - 1; i >= 0; i--) {
+    if (Math.hypot(hideSpots[i].x - houseX, hideSpots[i].z - houseZ) < 11.5) {
+      hideSpots.splice(i, 1);
+    }
+  }
+})();
+
+
+// --- EXTRA_ANIMALS_COW_DOG: İnek ve Köpek Modelleri ---
+(function addAnimals() {
+  const cows = [
+    [-42, -52, 0.7, 2.2],
+    [46, -64, -1.1, 2.2],
+    [-68, 22, 1.8, 2.2],
+    [54, 68, -0.4, 2.2]
+  ];
+  const dogs = [
+    [18, 28, 0.5, 1.05],
+    [-22, -14, 2.1, 1.05],
+    [34, -18, -0.8, 1.05],
+    [-36, 44, 1.2, 1.05],
+    [62, 16, -1.6, 1.05],
+    [-12, 66, 0.2, 1.05]
+  ];
+  cows.forEach(([x, z, ang, h]) => {
+    placeCustomGLB("cow.glb", h, "y", x, z, ang, null);
+    colliders.push({ cx: x, cz: z, hw: 0.75, hd: 1.15, angle: ang });
+  });
+  dogs.forEach(([x, z, ang, h]) => {
+    placeCustomGLB("dog.glb", h, "y", x, z, ang, null);
+    colliders.push({ cx: x, cz: z, hw: 0.35, hd: 0.55, angle: ang });
+  });
+})();
+
+
+// --- GERÇEKÇİ 3D ANİMASYONLU KARAKTER YÜKLEYİCİ (player.glb) ---
+let playerModelTemplate = null, playerModelAnims = [];
+const playerModelQueue = [];
+const PLAYER_MODEL_ROT_Y = Math.PI; // Model ters bakarsa 0 yapabilirsin
+
+function attachPlayer3DModel(playerMeshObj) {
+  const apply = () => {
+    if (!playerModelTemplate || !THREE.SkeletonUtils) return;
+    const model = THREE.SkeletonUtils.clone(playerModelTemplate);
+    model.rotation.y = PLAYER_MODEL_ROT_Y;
+    model.traverse(n => {
+      if (n.isMesh) {
+        n.castShadow = true;
+        n.receiveShadow = true;
+        if (n.material) {
+          n.material = n.material.clone();
+          n.material.transparent = true;
+          n.material.opacity = 1;
+          playerMeshObj.mats.push(n.material);
+        }
+      }
+    });
+    playerMeshObj.char3DGroup.add(model);
+    playerMeshObj.bodyGroup.visible = false;
+
+    if (playerModelAnims.length > 0) {
+      const mixer = new THREE.AnimationMixer(model);
+      const findClip = (names, fallbackIdx) => {
+        for (const nm of names) {
+          const c = playerModelAnims.find(a => a.name.toLowerCase().includes(nm));
+          if (c) return c;
+        }
+        return playerModelAnims[fallbackIdx] || playerModelAnims[0];
+      };
+      const idleClip = findClip(['idle', 'stand'], 0);
+      const walkClip = findClip(['walk'], 1);
+      const runClip = findClip(['run', 'sprint'], 2);
+
+      const actions = {
+        idle: mixer.clipAction(idleClip),
+        walk: mixer.clipAction(walkClip),
+        run: mixer.clipAction(runClip)
+      };
+      actions.idle.play();
+      playerMeshObj.mixer = mixer;
+      playerMeshObj.actions = actions;
+      playerMeshObj.activeAction = 'idle';
+    }
+  };
+
+  if (playerModelTemplate) { apply(); return; }
+  playerModelQueue.push(apply);
+  if (playerModelQueue.length === 1) {
+    gltfLoader.load('/assets/models/player.glb', (gltf) => {
+      const root = gltf.scene;
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3(); box.getSize(size);
+      const scale = 1.85 / (size.y || 1);
+      root.scale.setScalar(scale);
+      const sBox = new THREE.Box3().setFromObject(root);
+      root.position.y -= sBox.min.y;
+      playerModelTemplate = root;
+      playerModelAnims = gltf.animations || [];
+      playerModelQueue.forEach(fn => fn());
+      playerModelQueue.length = 0;
+    }, undefined, () => {
+      console.log('⚠️ player.glb yüklenemedi, varsayılan karakter kullanılıyor.');
+    });
+  }
+}
 
 // --- GERÇEKÇİ İNSAN AVATARI + 4 KIYAFET STİLİ ---
 function createNameSprite(text) {
@@ -1044,6 +1340,7 @@ function createPlayerMesh(name, color, gender = 'male', outfit = 'street') {
   const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.22, 6), new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xb45309, emissiveIntensity: 0.4 })); crown.position.set(0, 2.16, 0); crown.visible = false; bodyGroup.add(crown);
   const neonArmor = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.72, 12), new THREE.MeshStandardMaterial({ color: 0x00f5d4, emissive: 0x00bbf9, emissiveIntensity: 0.7, wireframe: true })); neonArmor.position.set(0, 1.28, 0); neonArmor.visible = false; bodyGroup.add(neonArmor);
   group.add(bodyGroup);
+  const char3DGroup = new THREE.Group(); group.add(char3DGroup);
 
   const ufoGroup = new THREE.Group();
   const saucer = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.5, 0.65, 20), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.15 })); saucer.position.y = 0.7; saucer.castShadow = true; ufoGroup.add(saucer);
@@ -1051,6 +1348,7 @@ function createPlayerMesh(name, color, gender = 'male', outfit = 'street') {
   const ufoGlow = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.14, 8, 24), new THREE.MeshBasicMaterial({ color: 0x00f5d4 })); ufoGlow.rotation.x = Math.PI / 2; ufoGlow.position.y = 0.65; ufoGroup.add(ufoGlow);
   const beam = new THREE.Mesh(new THREE.ConeGeometry(4.5, 16, 18, 1, true), new THREE.MeshBasicMaterial({ color: 0x00f5d4, transparent: true, opacity: 0.18, side: THREE.DoubleSide })); beam.position.y = -7.6; ufoGroup.add(beam);
   ufoGroup.visible = false; group.add(ufoGroup);
+  const carGroup = new THREE.Group(); carGroup.visible = false; group.add(carGroup);
 
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.96, 24), new THREE.MeshBasicMaterial({ color: 0xff3f34, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; ring.visible = false; group.add(ring);
   const spotRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.25, 24), new THREE.MeshBasicMaterial({ color: 0xffd700, side: THREE.DoubleSide })); spotRing.rotation.x = -Math.PI / 2; spotRing.position.y = 0.1; spotRing.visible = false; group.add(spotRing);
@@ -1058,7 +1356,9 @@ function createPlayerMesh(name, color, gender = 'male', outfit = 'street') {
 
   const label = createNameSprite(name);
   group.add(label); scene.add(group);
-  return { group, bodyGroup, ufoGroup, leftArm, rightArm, leftLeg, rightLeg, mats, mask, crown, neonArmor, ring, spotRing, slowRing, label };
+  const pObj = { group, bodyGroup, char3DGroup, mixer: null, actions: null, activeAction: 'idle', ufoGroup, carGroup, currentCarModel: -1, leftArm, rightArm, leftLeg, rightLeg, mats, mask, crown, neonArmor, ring, spotRing, slowRing, label };
+  attachPlayer3DModel(pObj);
+  return pObj;
 }
 
 const particles = [];
@@ -1112,8 +1412,9 @@ document.addEventListener('mousemove', (e) => {
 });
 
 let ws = null, myId = null;
-let myState = { x: 0, z: 8, rotY: 0, role: 'hider', hidden: false, spotted: false, safe: false, invis: false, slowed: false, ufo: false, coins: 500 };
-let gameState = 'lobby', isNight = false, stamina = 100, spotCandidate = null;
+let myState = { x: 0, z: 8, rotY: 0, role: 'hider', hidden: false, spotted: false, safe: false, invis: false, slowed: false, ufo: false, car: false, carModel: 0, coins: 500 };
+let carSpeed = 0, nearCar = null, activeDrivenCar = null, jumpVel = 0, jumpHeight = 0;
+let gameState = 'lobby', isNight = false, stamina = 100, isExhausted = false, spotCandidate = null;
 const remotePlayers = new Map(), decoyMeshes = new Map(), smokeMeshes = new Map(), projMeshes = new Map();
 
 window.usePower = (power) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'use_power', power })); };
@@ -1131,12 +1432,36 @@ window.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyV' && myId) toggleCameraMode();
   if ((e.code === 'Space' || e.code === 'KeyE') && spotCandidate && ws) ws.send(JSON.stringify({ type: 'spot', targetId: spotCandidate.id }));
+  if (e.code === 'Space' && !e.repeat && myId && !myState.car && !myState.ufo && jumpHeight <= 0.01) {
+    jumpVel = 8.4;
+  }
   if (e.code === 'Digit1') window.usePower('invis');
   if (e.code === 'Digit2') window.usePower('decoy');
   if (e.code === 'Digit3' || e.code === 'KeyF') window.usePower('slow');
   if (e.code === 'KeyM') toggleSound();
   if (e.code === 'Digit4') window.usePower('smoke');
   if (e.code === 'Digit5') window.usePower('ufo');
+  if (e.code === 'KeyG' && ws && myId) {
+    if (myState.car) {
+      const _idx = activeDrivenCar ? parkedCars.indexOf(activeDrivenCar) : -1;
+      parkCarAtCurrentSpot();
+      ws.send(JSON.stringify({ type: 'car_exit', carIndex: _idx }));
+      carSpeed = 0;
+    } else if (nearCar && !myState.ufo) {
+      if ((myState.coins || 0) < 80) {
+        addLog("❌ Araç sürmek için 80 Altın gerekli!");
+        return;
+      }
+      const _idx = parkedCars.indexOf(nearCar);
+      activeDrivenCar = nearCar;
+      setParkedCarVisible(activeDrivenCar, false);
+      ws.send(JSON.stringify({ type: 'car_enter', carModel: nearCar.modelIdx, carIndex: _idx }));
+    }
+  }
+  if (e.code === 'KeyH' && myState.car) {
+    playTone(340, 'sawtooth', 0.16, 0.12);
+    setTimeout(() => playTone(420, 'sawtooth', 0.2, 0.12), 40);
+  }
 });
 window.addEventListener('keyup', e => keys[e.code] = false);
 
@@ -1157,7 +1482,9 @@ function applyDayNight(night) {
   hemiLight.groundColor.setHex(night ? 0x111827 : 0x4b4637);
   sunLight.intensity = night ? 0.08 : 1.45;
   sunLight.color.setHex(night ? 0x9eb7ff : 0xffb46b);
-  streetLights.forEach(l => l.intensity = night ? 2.4 : 0);
+  streetLights.forEach(l => l.intensity = night ? 2.8 : 0);
+  lampCones.forEach(c => c.visible = night);
+  nightWindowMats.forEach(m => m.emissiveIntensity = night ? 1.35 : 0);
   document.getElementById('night-btn').textContent = night ? '☀️ Gündüz Modu' : '🌙 Gece Modu';
 }
 
@@ -1184,6 +1511,17 @@ document.getElementById('join-btn').onclick = () => {
       document.getElementById('room-label').textContent = data.room;
     }
     if (data.type === 'system') addLog(data.text);
+    if (data.type === 'car_park') {
+      const pc = parkedCars[data.carIndex];
+      if (pc) {
+        pc.x = data.x; pc.z = data.z; pc.rotY = data.rotY;
+        if (pc.loadedClone) { pc.loadedClone.position.set(pc.x, 0, pc.z); pc.loadedClone.rotation.y = pc.rotY; }
+        if (pc.mesh) { pc.mesh.position.set(pc.x, 0, pc.z); pc.mesh.rotation.y = pc.rotY; }
+        if (pc.col) { pc.col.cx = pc.x; pc.col.cz = pc.z; pc.col.angle = pc.rotY; }
+        setParkedCarVisible(pc, true);
+      }
+      if (activeDrivenCar === pc) activeDrivenCar = null;
+    }
     if (data.type === 'fx') {
       playFxSound(data.fx);
       if (data.fx === 'lightning') spawnLightning(data.x, data.z);
@@ -1214,11 +1552,13 @@ document.getElementById('join-btn').onclick = () => {
           if (p.id === myId) { myState.x = p.x; myState.z = p.z; }
         }
         const e = remotePlayers.get(p.id);
-        Object.assign(e, { role: p.role, hidden: p.hidden, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, skin: p.skin, trail: p.trail });
+        Object.assign(e, { role: p.role, hidden: p.hidden, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, skin: p.skin, trail: p.trail });
 
         if (p.id === myId) {
           if (myState.role !== p.role && data.state === 'hiding') { myState.x = p.x; myState.z = p.z; }
-          Object.assign(myState, { role: p.role, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, coins: p.coins });
+          const _wasDriving = myState.car;
+          Object.assign(myState, { role: p.role, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, coins: p.coins });
+          if (_wasDriving && !p.car && activeDrivenCar) { parkCarAtCurrentSpot(); carSpeed = 0; }
           document.getElementById('coin-badge').textContent = `🪙 ${p.coins} Altın`;
 
           const rb = document.getElementById('role-badge');
@@ -1281,6 +1621,37 @@ document.getElementById('join-btn').onclick = () => {
 };
 
 document.getElementById('start-btn').onclick = () => { if (ws) ws.send(JSON.stringify({ type: 'start' })); };
+
+
+function setParkedCarVisible(pc, vis) {
+  if (!pc) return;
+  pc.hidden = !vis;
+  if (pc.loadedClone) pc.loadedClone.visible = vis;
+  if (!pc.loadedClone && pc.mesh) pc.mesh.visible = vis;
+}
+
+function parkCarAtCurrentSpot() {
+  if (!activeDrivenCar) return;
+  const pc = activeDrivenCar;
+  pc.x = myState.x;
+  pc.z = myState.z;
+  pc.rotY = myState.rotY;
+  if (pc.loadedClone) {
+    pc.loadedClone.position.set(pc.x, 0, pc.z);
+    pc.loadedClone.rotation.y = pc.rotY;
+  }
+  if (pc.mesh) {
+    pc.mesh.position.set(pc.x, 0, pc.z);
+    pc.mesh.rotation.y = pc.rotY;
+  }
+  if (pc.col) {
+    pc.col.cx = pc.x;
+    pc.col.cz = pc.z;
+    pc.col.angle = pc.rotY;
+  }
+  setParkedCarVisible(pc, true);
+  activeDrivenCar = null;
+}
 
 function resolveCollisions(x, z, radius = 0.55) {
   let nx = x, nz = z;
@@ -1346,7 +1717,43 @@ function animate(now) {
 
   let isMovingLocally = false;
   const canMove = myId && !(gameState === 'hiding' && myState.role === 'seeker');
-  if (canMove) {
+
+  // Yakındaki park edilmiş arabayı kontrol et
+  nearCar = null;
+  if (myId && !myState.car && !myState.ufo && myState.role !== 'caught') {
+    let bestC = 4.6;
+    for (const pc of parkedCars) { if (pc.hidden) continue;
+      const d = Math.hypot(pc.x - myState.x, pc.z - myState.z);
+      if (d < bestC) { bestC = d; nearCar = pc; }
+    }
+  }
+
+  if (canMove && myState.car) {
+    const accel = (keys['KeyW'] || keys['ArrowUp']) ? 26 : ((keys['KeyS'] || keys['ArrowDown']) ? -18 : 0);
+    if (accel !== 0) carSpeed += accel * dt;
+    else carSpeed *= Math.pow(0.08, dt);
+    carSpeed = Math.max(-10, Math.min(24, carSpeed));
+
+    if (Math.abs(carSpeed) > 0.4) {
+      isMovingLocally = true;
+      const steerDir = carSpeed >= 0 ? 1 : -1;
+      if (keys['KeyA'] || keys['ArrowLeft']) myState.rotY += 2.4 * dt * steerDir;
+      if (keys['KeyD'] || keys['ArrowRight']) myState.rotY -= 2.4 * dt * steerDir;
+      if (isFirstPerson) fpsYaw = myState.rotY;
+
+      const nx = myState.x + Math.sin(myState.rotY) * carSpeed * dt;
+      const nz = myState.z + Math.cos(myState.rotY) * carSpeed * dt;
+      const res = resolveCollisions(nx, nz, 1.35);
+      if (Math.hypot(res.x - nx, res.z - nz) > 0.15) carSpeed *= 0.35;
+      myState.x = Math.max(-97, Math.min(97, res.x));
+      myState.z = Math.max(-97, Math.min(97, res.z));
+    }
+    myState.hidden = false;
+    if (ws && ws.readyState === WebSocket.OPEN && now - lastNetSend > 50) {
+      ws.send(JSON.stringify({ type: 'move', x: myState.x, z: myState.z, rotY: myState.rotY, hidden: false }));
+      lastNetSend = now;
+    }
+  } else if (canMove) {
     let dx = 0, dz = 0;
     if (isFirstPerson && !myState.ufo) {
       let fwd = 0, strafe = 0;
@@ -1367,8 +1774,14 @@ function animate(now) {
     if (dx !== 0 || dz !== 0) {
       isMovingLocally = true;
       const len = Math.hypot(dx, dz); dx /= len; dz /= len;
-      const sprinting = (keys['ShiftLeft'] || keys['ShiftRight']) && stamina > 5;
-      stamina = sprinting ? Math.max(0, stamina - 32 * dt) : Math.min(100, stamina + 20 * dt);
+      const sprinting = (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
+      if (sprinting) {
+        stamina = Math.max(0, stamina - 32 * dt);
+        if (stamina <= 0) isExhausted = true;
+      } else {
+        stamina = Math.min(100, stamina + 20 * dt);
+        if (isExhausted && stamina >= 25) isExhausted = false;
+      }
 
       let baseSpeed = myState.ufo ? 18.0 : (myState.role === 'seeker' ? 10.6 : 9.8);
       if (myState.slowed && !myState.ufo) baseSpeed *= 0.5;
@@ -1381,7 +1794,10 @@ function animate(now) {
         const res = resolveCollisions(nextX, nextZ); myState.x = res.x; myState.z = res.z;
       }
       if (!isFirstPerson || myState.ufo) myState.rotY = Math.atan2(dx, dz);
-    } else stamina = Math.min(100, stamina + 26 * dt);
+    } else {
+      stamina = Math.min(100, stamina + 26 * dt);
+      if (isExhausted && stamina >= 25) isExhausted = false;
+    }
 
     document.getElementById('stamina-bar').style.width = `${stamina}%`;
     myState.hidden = !myState.ufo && hideSpots.some(b => Math.hypot(myState.x - b.x, myState.z - b.z) < b.radius * 0.92);
@@ -1408,7 +1824,14 @@ function animate(now) {
   for (const [id, e] of remotePlayers.entries()) {
     const m = e.meshObj;
     const moving = id === myId ? isMovingLocally : e.moving;
-    const targetY = e.ufo ? 15.5 : 0;
+    if (id === myId) {
+      if (jumpVel !== 0 || jumpHeight > 0) {
+        jumpHeight += jumpVel * dt;
+        jumpVel -= 22.5 * dt;
+        if (jumpHeight <= 0) { jumpHeight = 0; jumpVel = 0; }
+      }
+    }
+    const targetY = e.ufo ? 15.5 : (id === myId ? jumpHeight : 0);
 
     if (id === myId) { m.group.position.x = myState.x; m.group.position.z = myState.z; m.group.rotation.y = myState.rotY; }
     else {
@@ -1418,9 +1841,35 @@ function animate(now) {
     }
     m.group.position.y += (targetY - m.group.position.y) * 6 * dt;
 
+
     m.ufoGroup.visible = Boolean(e.ufo);
     if (e.ufo) m.ufoGroup.rotation.y = now * 0.003;
 
+    m.carGroup.visible = Boolean(e.car) && !e.ufo;
+    const has3D = m.char3DGroup && m.char3DGroup.children.length > 0;
+    m.bodyGroup.visible = !e.car && !has3D;
+    if (m.char3DGroup) m.char3DGroup.visible = !e.car && !e.ufo;
+    if (e.car && m.currentCarModel !== e.carModel) {
+      m.currentCarModel = e.carModel;
+      while (m.carGroup.children.length) m.carGroup.remove(m.carGroup.children[0]);
+      const _cNames = ['car.glb', 'car2.glb', 'car3.glb', 'car4.glb', 'car5.glb'];
+      const _url = '/assets/models/' + _cNames[(e.carModel || 0) % _cNames.length];
+      if (customGLBCache[_url] && customGLBCache[_url] !== 'missing') {
+        m.carGroup.add(customGLBCache[_url].clone());
+      }
+    }
+
+
+    if (m.mixer && m.actions) {
+      m.mixer.update(dt);
+      const isSprint = id === myId && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
+      const desired = (!moving || e.ufo || e.car) ? 'idle' : (isSprint ? 'run' : 'walk');
+      if (m.activeAction !== desired && m.actions[desired]) {
+        m.actions[m.activeAction]?.fadeOut(0.18);
+        m.actions[desired].reset().fadeIn(0.18).play();
+        m.activeAction = desired;
+      }
+    }
     if (moving && !e.ufo) {
       const swing = Math.sin(now * 0.014) * 0.65;
       m.leftLeg.rotation.x = swing; m.rightLeg.rotation.x = -swing;
@@ -1452,7 +1901,7 @@ function animate(now) {
     const distToMe = Math.hypot(m.group.position.x - myState.x, m.group.position.z - myState.z);
     let visible = true, opacity = 1.0;
 
-    if (id === myId && isFirstPerson && !myState.ufo) visible = false;
+    if (id === myId && isFirstPerson && !myState.ufo && !myState.car) visible = false;
     else if (e.role === 'caught') { opacity = 0.28; if (id !== myId && myState.role !== 'caught') visible = false; }
     else if (e.invis) {
       if (id === myId) opacity = 0.25;
@@ -1464,6 +1913,7 @@ function animate(now) {
       else opacity = 0.55;
     }
 
+    m.label.visible = !(id === myId && isFirstPerson && myState.car);
     m.group.visible = visible;
     m.mats.forEach(mat => mat.opacity = opacity);
 
@@ -1478,6 +1928,15 @@ function animate(now) {
     m.group.position.x += (dm.x - m.group.position.x) * 12 * dt;
     m.group.position.z += (dm.z - m.group.position.z) * 12 * dt;
     m.group.rotation.y = dm.rotY;
+    if (m.mixer && m.actions) {
+      m.mixer.update(dt);
+      const desired = dm.moving ? 'run' : 'idle';
+      if (m.activeAction !== desired && m.actions[desired]) {
+        m.actions[m.activeAction]?.fadeOut(0.18);
+        m.actions[desired].reset().fadeIn(0.18).play();
+        m.activeAction = desired;
+      }
+    }
     if (dm.moving) {
       const sw = Math.sin(now * 0.014) * 0.65;
       m.leftLeg.rotation.x = sw; m.rightLeg.rotation.x = -sw;
@@ -1505,6 +1964,12 @@ function animate(now) {
   if (myState.spotted) {
     banner.style.display = 'block'; banner.style.background = '#ff3f34'; banner.style.color = '#fff';
     banner.textContent = '⚠️ GÖRÜLDÜN! MERKEZDEKİ SOBE NOKTASINA EBEDEN ÖNCE KOŞ!';
+  } else if (myState.car) {
+    banner.style.display = 'block'; banner.style.background = '#f59e0b'; banner.style.color = '#111827';
+    banner.textContent = '🚗 ARAÇ SÜRÜYORSUN! [W/S veya ↑/↓] Gaz-Fren | [A/D veya ←/→] Direksiyon | [H] Korna | [G] İn';
+  } else if (nearCar && !myState.ufo) {
+    banner.style.display = 'block'; banner.style.background = '#38ef7d'; banner.style.color = '#052e16';
+    banner.textContent = '🚗 ARACI SÜR (80 🪙) — [G] TUŞUNA BAS!';
   } else if (myState.ufo) {
     banner.style.display = 'block'; banner.style.background = '#00f5d4'; banner.style.color = '#082f49';
     banner.textContent = spotCandidate ? `🛸 UFO TARAMASI: ${spotCandidate.name} GÖRÜNDÜ! [BOŞLUK / E] BAS!` : '🛸 UFO AKTİF! MAHALLEYİ GÖKYÜZÜNDEN TARA!';
@@ -1533,12 +1998,24 @@ function animate(now) {
     camera.position.y += (48 - camera.position.y) * 5 * dt;
     camera.position.z += ((myState.z + 28) - camera.position.z) * 6 * dt;
     camera.lookAt(myState.x, 0, myState.z);
+  } else if (isFirstPerson && myState.car) {
+    const isTallTruck = (myState.carModel === 1 || myState.carModel === 3);
+    const camY = isTallTruck ? 2.35 : 2.08;
+    const fwdOffset = isTallTruck ? 0.55 : 0.25;
+    const camX = myState.x + Math.sin(myState.rotY) * fwdOffset;
+    const camZ = myState.z + Math.cos(myState.rotY) * fwdOffset;
+    camera.position.set(camX, camY, camZ);
+    camera.lookAt(
+      camX + Math.sin(myState.rotY) * 14,
+      camY - 0.62,
+      camZ + Math.cos(myState.rotY) * 14
+    );
   } else if (isFirstPerson) {
     const bob = isMovingLocally ? Math.sin(now * 0.015) * 0.07 : 0;
-    camera.position.set(myState.x, 1.84 + bob, myState.z);
+    camera.position.set(myState.x, 1.84 + jumpHeight + bob, myState.z);
     camera.lookAt(
       myState.x + Math.sin(fpsYaw) * Math.cos(fpsPitch) * 10,
-      1.84 + Math.sin(fpsPitch) * 10,
+      1.84 + jumpHeight + Math.sin(fpsPitch) * 10,
       myState.z + Math.cos(fpsYaw) * Math.cos(fpsPitch) * 10
     );
   } else {
@@ -1549,7 +2026,7 @@ function animate(now) {
   }
 
   renderer.render(scene, camera);
-  if (myId) drawMinimap(now);
+  if (myId && now - (window._lastMini || 0) > 66) { drawMinimap(now); window._lastMini = now; }
 }
 
 window.addEventListener('resize', () => {

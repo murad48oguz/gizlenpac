@@ -84,7 +84,7 @@ wss.on('connection', (ws) => {
         x: (Math.random() - 0.5) * 12, z: (Math.random() - 0.5) * 12, rotY: 0,
         role: currentRoom.state === 'lobby' ? 'hider' : 'caught',
         hidden: false, spotted: false,
-        safeTimer: 0, invisTimer: 0, slowTimer: 0, ufoTimer: 0,
+        safeTimer: 0, invisTimer: 0, slowTimer: 0, ufoTimer: 0, carTimer: 0, carModel: 0,
         coins: 500, skin: 'none', trail: 'none', finisher: 'none', owned: []
       };
 
@@ -126,7 +126,25 @@ wss.on('connection', (ws) => {
       ws.send(JSON.stringify({ type: 'fx', fx: 'coin' }));
     }
 
-    if (data.type === 'use_power' && currentPlayer.role !== 'caught') {
+    if (data.type === 'car_enter' && currentPlayer && currentRoom) {
+        if (currentPlayer.role === 'caught' || currentPlayer.ufoTimer > 0 || (currentPlayer.carTimer || 0) > 0) return;
+        if (currentPlayer.coins < 80) {
+          ws.send(JSON.stringify({ type: 'system', text: '❌ Araç sürmek için 80 Altın gerekli!' }));
+          return;
+        }
+        currentPlayer.coins -= 80;
+        currentPlayer.carTimer = 20;
+        currentPlayer.carModel = Number(data.carModel) || 0;
+        currentPlayer.carIndex = (data.carIndex !== undefined) ? Number(data.carIndex) : -1;
+        broadcast(currentRoom, { type: 'system', text: '🚗 ' + currentPlayer.name + ' bir arabaya atladı!' });
+        return;
+      }
+      if (data.type === 'car_exit' && currentPlayer && currentRoom) {
+        currentPlayer.carTimer = 0;
+        broadcast(currentRoom, { type: 'car_park', carIndex: Number(data.carIndex), x: currentPlayer.x, z: currentPlayer.z, rotY: currentPlayer.rotY });
+        return;
+      }
+      if (data.type === 'use_power' && currentPlayer.role !== 'caught') {
       const pwr = data.power, price = SHOP_PRICES[`pwr_${pwr}`];
       if (!price || currentPlayer.coins < price) return;
 
@@ -278,6 +296,12 @@ setInterval(() => {
       if (p.invisTimer > 0) p.invisTimer = Math.max(0, p.invisTimer - dt);
       if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - dt);
       if (p.ufoTimer > 0) p.ufoTimer = Math.max(0, p.ufoTimer - dt);
+      if (p.carTimer > 0) {
+        p.carTimer = Math.max(0, p.carTimer - dt);
+        if (p.carTimer === 0) {
+          broadcast(room, { type: 'car_park', carIndex: p.carIndex, x: p.x, z: p.z, rotY: p.rotY });
+        }
+      }
     }
 
     if (room.state === 'hiding') {
@@ -330,7 +354,7 @@ setInterval(() => {
       players: Array.from(room.players.values()).map(p => ({
         id: p.id, name: p.name, gender: p.gender, outfit: p.outfit, x: +p.x.toFixed(2), z: +p.z.toFixed(2), rotY: +p.rotY.toFixed(2),
         role: p.role, hidden: p.hidden, spotted: p.spotted,
-        safe: p.safeTimer > 0, invis: p.invisTimer > 0, slowed: p.slowTimer > 0, ufo: p.ufoTimer > 0,
+        safe: p.safeTimer > 0, invis: p.invisTimer > 0, slowed: p.slowTimer > 0, ufo: p.ufoTimer > 0, car: (p.carTimer || 0) > 0, carModel: p.carModel || 0,
         coins: p.coins, skin: p.skin, trail: p.trail, finisher: p.finisher, color: p.color
       }))
     });
