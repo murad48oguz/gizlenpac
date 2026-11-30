@@ -66,6 +66,8 @@ function playFxSound(fx) {
   if (fx === 'confetti' || fx === 'coin') { playTone(660, 'sine', 0.1, 0.12); setTimeout(() => playTone(990, 'sine', 0.16, 0.12), 80); }
   if (fx === 'smoke' || fx === 'invis') playTone(260, 'sine', 0.25, 0.1);
   if (fx === 'ufo') { playTone(280, 'sine', 0.2, 0.14); setTimeout(() => playTone(440, 'sine', 0.25, 0.14), 120); setTimeout(() => playTone(660, 'sine', 0.3, 0.12), 260); }
+  if (fx === 'start_seek') { playTone(523, 'triangle', 0.14, 0.16); setTimeout(() => playTone(659, 'triangle', 0.14, 0.16), 130); setTimeout(() => playTone(784, 'triangle', 0.28, 0.18), 260); }
+  if (fx === 'canak_comlek') { playTone(95, 'sawtooth', 0.55, 0.24); setTimeout(() => playTone(160, 'square', 0.3, 0.18), 90); setTimeout(() => playTone(75, 'sawtooth', 0.45, 0.22), 200); }
 }
 
 // --- SAHNE, GÖKYÜZÜ KUBBESİ VE GERÇEK YANSIMA (PMREM) ---
@@ -302,7 +304,7 @@ gltfLoader.setDRACOLoader(dracoLoader);
 const customGLBCache = {};
 const customGLBQueue = {};
 
-function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj) {
+function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj, onLoaded = null) {
   const url = '/assets/models/' + filename;
   const attach = (template) => {
     const clone = template.clone();
@@ -314,6 +316,7 @@ function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj)
       const _pc = parkedCars.find(p => p.mesh === fallbackObj);
       if (_pc) _pc.loadedClone = clone;
     }
+    if (onLoaded) onLoaded(clone);
   };
 
   if (customGLBCache[url] === 'missing') return;
@@ -461,28 +464,34 @@ addBox(0, 100, 204, 3.2, 1.8, 0x64748b, 0, true, borderMat);
 addBox(-100, 0, 1.8, 3.2, 204, 0x64748b, 0, true, borderMat);
 addBox(100, 0, 1.8, 3.2, 204, 0x64748b, 0, true, borderMat);
 
-const ANG_HEYDAR = -0.36, ANG_NERIMAN = -0.40;
+const ANG_NS = 0, ANG_EW = Math.PI / 2;
 
 function addRoad(cx, cz, width, length, angle) {
+  const isEW = Math.abs(angle) > 0.1;
+  const yBump = isEW ? 0.003 : 0;
+
   const sw = new THREE.Mesh(
     new THREE.PlaneGeometry(width + 3.6, length),
     new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("sidewalk", 2, Math.round(length / 4)), roughness: 0.95 })
   );
-  sw.rotation.x = -Math.PI / 2; sw.rotation.z = angle; sw.position.set(cx, 0.02, cz); sw.receiveShadow = true; scene.add(sw);
+  sw.rotation.x = -Math.PI / 2; sw.rotation.z = angle; sw.position.set(cx, 0.02 + yBump, cz); sw.receiveShadow = true; scene.add(sw);
 
   const road = new THREE.Mesh(
     new THREE.PlaneGeometry(width, length),
     new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("asphalt", 1.5, Math.round(length / 6)), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.92 })
   );
-  road.rotation.x = -Math.PI / 2; road.rotation.z = angle; road.position.set(cx, 0.036, cz); road.receiveShadow = true; scene.add(road);
+  road.rotation.x = -Math.PI / 2; road.rotation.z = angle; road.position.set(cx, 0.036 + yBump, cz); road.receiveShadow = true; scene.add(road);
 
-  // Asfalt üstü kesik şerit çizgileri
-  const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.8 });
+  // Kavşak içlerine taşmayan nizami kesik şerit çizgileri
+  const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.82 });
   const dashGroup = new THREE.Group();
-  for (let z = -length / 2 + 4; z < length / 2 - 4; z += 7) {
-    if (Math.hypot(cx + Math.sin(angle) * z, cz + Math.cos(angle) * z) < 10) continue;
+  const hubs = [[0,0],[56,0],[-56,0],[0,56],[0,-56],[56,56],[56,-56],[-56,56],[-56,-56]];
+  for (let z = -length / 2 + 5; z < length / 2 - 5; z += 7) {
+    const wx = cx + Math.sin(angle) * z;
+    const wz = cz + Math.cos(angle) * z;
+    if (hubs.some(([hx, hz]) => Math.hypot(wx - hx, wz - hz) < (hx === 0 && hz === 0 ? 11.5 : 7.5))) continue;
     const d = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.8), dashMat);
-    d.rotation.x = -Math.PI / 2; d.position.set(0, 0.042, z);
+    d.rotation.x = -Math.PI / 2; d.position.set(0, 0.044 + yBump, z);
     dashGroup.add(d);
   }
   dashGroup.position.set(cx, 0, cz); dashGroup.rotation.y = angle; scene.add(dashGroup);
@@ -490,31 +499,36 @@ function addRoad(cx, cz, width, length, angle) {
   mapRoads.push({ cx, cz, w: width, l: length, angle });
 }
 
-addRoad(0, 0, 9.2, 225, ANG_HEYDAR);
-addRoad(0, 0, 7.6, 225, ANG_NERIMAN + Math.PI / 2);
-addRoad(50, -56, 6.2, 130, ANG_NERIMAN + Math.PI / 2);
-addRoad(-52, 54, 6.2, 130, ANG_NERIMAN + Math.PI / 2);
+// Ana Bulvarlar (Kuzey-Güney & Doğu-Batı)
+addRoad(0, 0, 9.6, 196, ANG_NS);
+addRoad(0, 0, 9.6, 196, ANG_EW);
 
-// Yaya Geçitleri (Zebra) & Rögar Kapakları
-function addCrosswalk(cx, cz, angle, width = 7.2) {
+// 4 Düzenli Çevre Sokağı (Şehir Adaları)
+addRoad(0, -56, 7.0, 188, ANG_EW);
+addRoad(0, 56, 7.0, 188, ANG_EW);
+addRoad(-56, 0, 7.0, 188, ANG_NS);
+addRoad(56, 0, 7.0, 188, ANG_NS);
+
+// Merkez Meydan Yaya Geçitleri (Zebra) & Rögar Kapakları
+function addCrosswalk(cx, cz, angle, width = 8.4) {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
   for (let i = -3; i <= 3; i++) {
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 2.8), mat);
-    s.rotation.x = -Math.PI / 2; s.position.set(i * (width / 7), 0.045, 0);
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 2.6), mat);
+    s.rotation.x = -Math.PI / 2; s.position.set(i * (width / 7), 0.048, 0);
     g.add(s);
   }
   g.position.set(cx, 0, cz); g.rotation.y = angle; scene.add(g);
 }
-addCrosswalk(Math.sin(ANG_HEYDAR) * 11, Math.cos(ANG_HEYDAR) * 11, ANG_HEYDAR, 8.2);
-addCrosswalk(-Math.sin(ANG_HEYDAR) * 11, -Math.cos(ANG_HEYDAR) * 11, ANG_HEYDAR, 8.2);
-addCrosswalk(Math.cos(ANG_NERIMAN) * 11, -Math.sin(ANG_NERIMAN) * 11, ANG_NERIMAN + Math.PI / 2, 6.8);
-addCrosswalk(-Math.cos(ANG_NERIMAN) * 11, Math.sin(ANG_NERIMAN) * 11, ANG_NERIMAN + Math.PI / 2, 6.8);
+addCrosswalk(0, 11.5, ANG_NS, 8.4);
+addCrosswalk(0, -11.5, ANG_NS, 8.4);
+addCrosswalk(11.5, 0, ANG_EW, 8.4);
+addCrosswalk(-11.5, 0, ANG_EW, 8.4);
 
 const manholeMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.7, roughness: 0.4 });
-[[2, 18], [-2, -20], [22, -9], [-24, 9]].forEach(([x, z]) => {
+[[0, 26], [0, -26], [26, 0], [-26, 0], [56, -26], [-56, 26]].forEach(([x, z]) => {
   const mh = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.04, 14), manholeMat);
-  mh.position.set(x, 0.035, z); scene.add(mh);
+  mh.position.set(x, 0.042, z); scene.add(mh);
 });
 
 const intersection = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.8, 0.08, 32), new THREE.MeshStandardMaterial({ ...loadPolyHavenPBR("asphalt", 3, 3), roughness: 0.92 }));
@@ -528,6 +542,27 @@ sobeBeacon.position.y = 2.7; sobeBeacon.castShadow = true; scene.add(sobeBeacon)
 
 const sobeCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.05, 0), new THREE.MeshStandardMaterial({ color: 0x00f5d4, emissive: 0x00bbf9, emissiveIntensity: 0.9 }));
 sobeCrystal.position.y = 6.7; scene.add(sobeCrystal);
+
+// Kural 2: Saklanma aşamasında Sobe 12m pusu yasağı çemberi
+const noCampRing = new THREE.Mesh(
+  new THREE.RingGeometry(11.6, 12.15, 48),
+  new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+);
+noCampRing.rotation.x = -Math.PI / 2;
+noCampRing.position.y = 0.09;
+noCampRing.visible = false;
+scene.add(noCampRing);
+
+// Kural 4: Yukarıdan görünümde 110° Görüş Konisi göstergesi
+const coneGeo = new THREE.CircleGeometry(24, 28, -Math.PI / 2 - (55 * Math.PI / 180), 110 * Math.PI / 180);
+coneGeo.rotateX(-Math.PI / 2);
+const visionConeMesh = new THREE.Mesh(
+  coneGeo,
+  new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+);
+visionConeMesh.position.y = 0.09;
+visionConeMesh.visible = false;
+scene.add(visionConeMesh);
 
 function createSignSprite(text, bg = 'rgba(15,23,42,0.88)', fg = '#ffd700') {
   const c = document.createElement('canvas'); c.width = 384; c.height = 84;
@@ -835,32 +870,105 @@ function addStreetLamp(x, z) {
   lampCones.push(cone);
 }
 
-// Mahalle Yerleşimi
-addBuilding(13, 36, 15, 19, ANG_HEYDAR, 0xf3e5d8, 0xc84b31, 'Səda Cafe', 4.2);
-addBuilding(16, -24, 11, 20, ANG_HEYDAR, 0xede7e3, 0x8e283b, 'Oguztech', 3.9);
-addBuilding(-16, -24, 12, 10, ANG_HEYDAR, 0xe8ecef, 0x9aa5b1, 'ÜÇ QOŞA', 3.7);
-addBuilding(72, -62, 18, 11, ANG_NERIMAN + Math.PI / 2, 0xf5e9e2, 0xd48c70, 'Yaxşıların Yeri', 4.0);
-addBuilding(-38, 74, 13, 10, ANG_HEYDAR, 0xedeae5, 0xa83e32, 'Retro Production', 3.7);
+// Mahalle Yerleşimi (90° Düzenli Şehir Planı — Çakışmasız)
+
+// --- 1. KUZEY-DOĞU ADASI (Kafe & Teknoloji Bölgesi) ---
+addBuilding(18, -18, 12, 10, 0, 0xede7e3, 0x8e283b, 'Oguztech', 4.0);
+addBuilding(38, -18, 14, 10, 0, 0xf3e5d8, 0xc84b31, 'Səda Cafe', 4.2);
+addBuilding(18, -40, 12, 10, Math.PI, 0xf4ece1, 0x922b21, '', 3.9);
+addBuilding(38, -40, 12, 10, Math.PI, 0xecf0f1, 0x7f8c8d, '', 3.9);
+
+// --- 2. KUZEY-BATI ADASI (Sakin Konut & İç Avlu Bölgesi) ---
+addBuilding(-18, -18, 12, 10, 0, 0xe8ecef, 0x9aa5b1, 'ÜÇ QOŞA', 3.8);
+addBuilding(-38, -18, 12, 10, 0, 0xf7efe5, 0xb84a39, '', 3.9);
+addBuilding(-18, -40, 12, 10, Math.PI, 0xf4ece1, 0xc0523d, '', 3.9);
+addBuilding(-38, -40, 12, 10, Math.PI, 0xeef2f3, 0x7f8c8d, '', 3.9);
+
+// --- 3. GÜNEY-DOĞU ADASI (Çarşı, Pazar & Depo Bölgesi) ---
+addBuilding(20, 18, 14, 10, Math.PI, 0xf5e9e2, 0xd48c70, 'Yaxşıların Yeri', 4.1);
+addBuilding(40, 18, 12, 10, Math.PI, 0xf4ece1, 0xd35400, '', 3.9);
+addBuilding(40, 40, 12, 10, 0, 0xf5e6ca, 0xc0392b, '', 3.9);
+
+// --- 4. GÜNEY-BATI ADASI (Stüdyo & Merkez Mahalle Parkı) ---
+addBuilding(-18, 18, 13, 10, Math.PI, 0xedeae5, 0xa83e32, 'Retro Production', 3.9);
+addBuilding(-38, 18, 12, 10, Math.PI, 0xf3e5d8, 0xb84a39, '', 3.9);
+addBuilding(-38, 40, 12, 10, 0, 0xecf0f1, 0x85929e, '', 3.9);
+
+// --- 5. DIŞ ÇEVRE KONUTLARI (Doğu ve Batı Caddelerine Dönük) ---
+addBuilding(78, -18, 12, 10, -Math.PI / 2, 0xf5e6ca, 0xc0392b, '', 4.0);
+addBuilding(78, 18, 12, 10, -Math.PI / 2, 0xeef2f3, 0x7f8c8d, '', 4.0);
+addBuilding(-78, 20, 12, 10, Math.PI / 2, 0xfae5d3, 0xc84b31, '', 4.0);
+
+// --- 6. BÜYÜK APARTMANLAR (big_building.glb) & KÖŞE VİLLALARI (house1.glb) ---
+(function addStructuredOuterArchitecture() {
+  const bigSpots = [
+    [-28, -76, 0, 17],
+    [28, -76, 0, 17],
+    [-28, 76, Math.PI, 17],
+    [28, 76, Math.PI, 17]
+  ];
+  bigSpots.forEach(([x, z, ang, size]) => {
+    placeCustomGLB("big_building.glb", size, "maxXZ", x, z, ang, null);
+    colliders.push({ cx: x, cz: z, hw: size * 0.45, hd: size * 0.45, angle: ang });
+    mapHouses.push({ cx: x, cz: z, w: size * 0.85, d: size * 0.85, angle: ang, color: 0x7f1d1d });
+  });
+
+  const villaSpots = [
+    [-78, -76, 0, 13],
+    [78, -76, 0, 13],
+    [-78, 76, Math.PI, 13],
+    [78, 76, Math.PI, 13],
+    [78, -38, -Math.PI / 2, 12.5],
+    [78, 38, -Math.PI / 2, 12.5],
+    [-78, 40, Math.PI / 2, 12.5]
+  ];
+  villaSpots.forEach(([x, z, ang, size]) => {
+    placeCustomGLB("house1.glb", size, "maxXZ", x, z, ang, null);
+    colliders.push({ cx: x, cz: z, hw: size * 0.44, hd: size * 0.44, angle: ang });
+    mapHouses.push({ cx: x, cz: z, w: size * 0.85, d: size * 0.85, angle: ang, color: 0xb45309 });
+  });
+})();
+
+// --- 7. NİZAMİ PARK EDİLMİŞ 13 ARAÇ (Kaldırım Kenarlarına Hizalı) ---
+[
+  [3.1, -24, 0xecf0f1, 0],
+  [-3.1, -34, 0x1f2937, Math.PI],
+  [3.1, 24, 0xdc2626, 0],
+  [-3.1, 34, 0x2563eb, Math.PI],
+  [26, 3.1, 0xf59e0b, Math.PI / 2],
+  [-26, -3.1, 0x16a34a, -Math.PI / 2],
+  [3.1, 74, 0x9333ea, 0],
+  [-3.1, -74, 0xea580c, Math.PI],
+  [74, 3.1, 0x0284c7, Math.PI / 2],
+  [-74, -3.1, 0xdc2626, -Math.PI / 2],
+  [28, -53.6, 0xfacc15, Math.PI / 2],
+  [-28, 53.6, 0x475569, -Math.PI / 2],
+  [53.6, 28, 0xec4899, 0]
+].forEach(c => addCar(...c));
+
+// --- 8. SOKAK LAMBALARI, BANKLAR, ÇÖP KUTULARI & YANGIN MUSLUKLARI ---
+[
+  [-7, -7], [7, -7], [-7, 7], [7, 7],
+  [-7, -34], [7, -34], [-7, 34], [7, 34],
+  [-34, -7], [34, -7], [-34, 7], [34, 7]
+].forEach(([x, z]) => addStreetLamp(x, z));
 
 [
-  [-48,-32,11,9,ANG_NERIMAN,0xf4ece1,0xc0523d],[-74,-46,13,10,ANG_NERIMAN,0xeceff1,0x7f8c8d],
-  [-28,-58,12,9,ANG_HEYDAR,0xf7efe5,0xb84a39],[-62,-74,14,10,ANG_NERIMAN,0xeef2f3,0x95a5a6],
-  [38,-14,12,9,ANG_NERIMAN,0xede7e3,0x922b21],[42,-40,11,10,ANG_HEYDAR,0xecf0f1,0x7f8c8d],
-  [68,-28,13,9,ANG_NERIMAN,0xf5e6ca,0xc0392b],[26,-72,13,10,ANG_HEYDAR,0xf0f3f4,0x839192],
-  [46,22,12,10,ANG_NERIMAN,0xf4ece1,0xd35400],[72,34,14,10,ANG_NERIMAN,0xecf0f1,0x95a5a6],
-  [44,58,13,10,ANG_HEYDAR,0xf5e6ca,0xc0392b],[76,68,12,11,ANG_NERIMAN,0xeef2f3,0x7f8c8d],
-  [-16,18,12,10,ANG_HEYDAR,0xf3e5d8,0xb84a39],[-44,24,13,10,ANG_NERIMAN,0xecf0f1,0x85929e],
-  [-74,34,12,10,ANG_NERIMAN,0xf5e6ca,0xc0392b],[-18,52,11,9,ANG_HEYDAR,0xfae5d3,0xc84b31]
-].forEach(h => addBuilding(...h));
+  [7.6, -24, -Math.PI / 2], [-7.6, -24, Math.PI / 2],
+  [7.6, 24, -Math.PI / 2], [-7.6, 24, Math.PI / 2],
+  [-15, 31, 0], [-23, 31, 0], [-19, 44, Math.PI]
+].forEach(([x, z, a]) => addBench(x, z, a));
 
-[[6,-14,0xecf0f1,ANG_HEYDAR],[-6,16,0x1f2937,ANG_HEYDAR],[24,8,0xdc2626,ANG_NERIMAN+1.57],[-26,-8,0x2563eb,ANG_NERIMAN+1.57],[10,56,0xf59e0b,ANG_HEYDAR]].forEach(c => addCar(...c));
-[[8,22,ANG_HEYDAR],[-9,-12,ANG_HEYDAR],[18,-4,ANG_NERIMAN],[-18,6,ANG_NERIMAN]].forEach(b => addBench(...b));
-[[6,10],[-7,-10],[22,-10],[-20,10],[12,26]].forEach(([x,z]) => addTrashCan(x,z));
-[[7,-6],[-7,7],[16,14],[-16,-14]].forEach(([x,z]) => addHydrant(x,z));
-[[-8,-8],[8,-8],[-8,8],[8,8],[24,-36],[-24,36],[38,14],[-38,-14]].forEach(([x,z]) => addStreetLamp(x,z));
-[[-28,-12],[-38,-44],[-62,-22],[28,-34],[54,-22],[28,16],[58,12],[-28,8],[-58,12],[-32,46],[28,54]].forEach(([x,z]) => addTree(x,z,1.1));
-[[-12,-10],[12,-10],[-12,12],[12,12],[-36,-22],[-64,-36],[26,-26],[48,-28],[26,28],[38,44],[62,24],[-24,30],[-58,28],[-28,62]].forEach(([x,z]) => addBush(x,z,2.1));
-// --- EKSTRA SAKLANMA OBJELERİ (70+ YENİ NOKTA) ---
+[
+  [7.2, -13], [-7.2, -13], [7.2, 13], [-7.2, 13],
+  [30, -7.2], [-30, 7.2], [51, 14], [-51, -14]
+].forEach(([x, z]) => addTrashCan(x, z));
+
+[
+  [7.2, -46], [-7.2, 46], [46, -7.2], [-46, 7.2]
+].forEach(([x, z]) => addHydrant(x, z));
+
+// --- 9. SAKLANMA OBJELERİ (Pazar Meydanı, Depo, Konteynerler, Çalılar & Kayalar) ---
 function addDumpster(x, z, angle = 0) {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0x1e4620, roughness: 0.7, metalness: 0.35, transparent: true, opacity: 0.92 });
@@ -899,57 +1007,89 @@ function addCrateStack(x, z, angle = 0) {
   placePHModel("crate", 1.85, x, z, angle, b1);
 }
 
-// 35 Yeni Gizlenme Çalısı
+// Güney-Doğu Pazar Meydanı (4 düzenli çadır) + Mahalle Parkı & Dış Çardaklar
 [
-  [-20,-16],[-34,-6],[-56,-14],[-84,-28],[-88,-64],[-42,-50],[-16,-68],[-4,-44],[-78,-82],[-12,-84],
-  [22,-10],[32,-48],[56,-36],[82,-14],[86,-52],[54,-78],[14,-82],[44,-68],[74,-82],[88,-84],
-  [20,16],[34,12],[58,10],[84,18],[56,36],[84,48],[30,48],[62,56],[26,76],[58,84],[86,84],
-  [-22,10],[-34,36],[-64,14],[-86,24],[-86,56],[-54,48],[-32,84],[-64,86],[-8,82]
-].forEach(([x,z]) => addBush(x, z, 2.0 + Math.random() * 0.5));
+  [15, 33, 0xe67e22], [24, 33, 0x2980b9],
+  [15, 43, 0x16a085], [24, 43, 0xc0392b],
+  [-14, 39, 0x27ae60], [-24, 39, 0xf39c12],
+  [68, -64, 0x8e44ad], [-68, 64, 0xd35400]
+].forEach(([x, z, c]) => addCanopy(x, z, c));
 
-// 10 İçine Girilebilir Büyük Çöp Konteyneri
+// Kargo Sandıkları (Pazar arkası & depolama köşeleri)
 [
-  [22,26,ANG_HEYDAR],[24,-18,ANG_HEYDAR],[-22,-18,ANG_HEYDAR],[-42,-22,ANG_NERIMAN],
-  [48,-22,ANG_NERIMAN],[54,32,ANG_NERIMAN],[-52,32,ANG_NERIMAN],[18,62,ANG_HEYDAR],
-  [-24,62,ANG_HEYDAR],[64,-48,ANG_NERIMAN]
-].forEach(([x,z,a]) => addDumpster(x, z, a));
+  [30, 32, 0], [30, 36, 0], [30, 42, 0],
+  [48, -28, 0], [-48, -28, 0], [48, 28, 0],
+  [66, -12, 0], [66, 12, 0], [-66, 12, 0], [-66, 32, 0]
+].forEach(([x, z, a]) => addCrateStack(x, z, a));
 
-// 8 İçine Girilebilir Pazar / Bahçe Çadırı
+// Çöp Konteynerleri (Bina arkaları ve yan sokak kenarları)
 [
-  [-32,-38,0xe67e22],[-66,-56,0x2980b9],[52,-6,0x16a085],[82,-34,0xc0392b],
-  [36,68,0x8e44ad],[84,56,0xd35400],[-62,52,0x27ae60],[-84,76,0xf39c12]
-].forEach(([x,z,c]) => addCanopy(x, z, c));
+  [27, -25, 0], [27, -33, 0], [-27, -25, 0], [-27, -33, 0],
+  [31, 24, 0], [-28, 24, 0], [12, -74, Math.PI / 2], [-12, 74, Math.PI / 2],
+  [66, -26, Math.PI / 2], [66, 26, Math.PI / 2]
+].forEach(([x, z, a]) => addDumpster(x, z, a));
 
-// 10 Ahşap Kargo Sandığı Yığını (Yoldan ve arabalardan uzak güvenli noktalar)
+// Düzenli Bahçe & Park Gizlenme Çalıları (Yol ve bina içi sıfır çakışma)
 [
-  [-22,-42,0.3],[-54,-58,0.8],[32,-30,-0.4],[68,-12,0.5],[34,38,0.2],
-  [66,46,-0.3],[-34,14,0.4],[-64,40,-0.5],[-26,46,0.2],[20,74,0.1]
-].forEach(([x,z,a]) => addCrateStack(x, z, a));
+  // İç avlu & kaldırım kenarı bahçe çalıları
+  [10, -29], [28, -29], [48, -14], [48, -44],
+  [-10, -29], [-28, -29], [-48, -14], [-48, -44],
+  [10, 29], [10, 47], [30, 47], [48, 29],
+  [-10, 29], [-10, 47], [-28, 47], [-48, 29],
+  // Merkez kavşak köşe peyzaj çalıları
+  [10, -10], [-10, -10], [10, 10], [-10, 10],
+  // Dış bulvar & çevre peyzaj çalıları
+  [-14, -66], [14, -66], [-44, -66], [44, -66],
+  [-14, 66], [14, 66], [-44, 66], [44, 66],
+  [66, -46], [66, -32], [66, 32], [66, 46],
+  [-66, -46], [-66, -12], [-66, 46], [-88, 30],
+  [-66, -66], [66, -66], [-66, 66], [66, 66]
+].forEach(([x, z]) => addBush(x, z, 2.0));
 
-// 8 Yeni Park Edilmiş Araba
+// Dış Sınır Kayalıkları (Harita kenar peyzajı)
 [
-  [-34,-12,0x16a34a,ANG_NERIMAN+1.57],[44,-4,0x9333ea,ANG_NERIMAN+1.57],
-  [18,-48,0xea580c,ANG_HEYDAR],[-16,40,0x0284c7,ANG_HEYDAR],
-  [60,-52,0xdc2626,ANG_NERIMAN+1.57],[-62,46,0xfacc15,ANG_NERIMAN+1.57],
-  [32,48,0x475569,ANG_HEYDAR],[-48,-46,0xec4899,ANG_NERIMAN]
-].forEach(c => addCar(...c));
-
-
-
-// Gerçekçi Dev 3D Kayalar (Büyük Saklanma Siperleri)
-[
-  [-40,-68,4.2],[-82,-12,4.8],[34,-62,4.4],[78,-12,4.6],[62,76,5.0],[-74,56,4.5],[16,82,3.9],[-14,84,4.3],
-  [-22,-42,3.8],[44,-28,4.1],[32,18,3.9],[-32,26,4.2],[66,36,4.6],[-66,-34,4.4]
-].forEach(([x,z,h]) => {
+  [-92, -46, 4.4], [-92, -32, 4.6], [-92, -16, 4.2],
+  [92, -52, 4.5], [92, 52, 4.5],
+  [-46, -92, 4.4], [46, -92, 4.4], [-46, 92, 4.4], [46, 92, 4.4],
+  [-92, 62, 4.2], [92, -62, 4.2]
+].forEach(([x, z, h]) => {
   placePHModel("rock", h, x, z, Math.random() * 6);
   colliders.push({ cx: x, cz: z, hw: h * 0.52, hd: h * 0.52, angle: 0 });
 });
 
+// --- 10. DÜZENLİ AĞAÇ HATTI (Klasik + 4 Yeni .glb Ağaç Modeli) ---
+[
+  // Güney-Batı Mahalle Parkı ağaçları
+  [-12, 33], [-26, 33], [-19, 47],
+  // Kuzey & Güney Avlu ağaçları
+  [15, -29], [41, -29], [-15, -29], [-41, -29],
+  // Doğu-Batı dış ağaçlandırma
+  [90, -28], [90, 28], [-90, 12], [-90, 44]
+].forEach(([x, z]) => addTree(x, z, 1.05));
 
-// --- 4.500+ GERÇEK 3D OT KÜMESİ (InstancedMesh) ---
+(function addOrderedGLBTrees() {
+  const _trees = ['tree.glb', 'tree2.glb', 'tree3.glb', 'tree4.glb'];
+  const coords = [
+    // Ana bulvar kenarı ağaç sırası
+    [9.5, -30], [-9.5, -30], [9.5, -48], [-9.5, -48],
+    [9.5, 48], [-9.5, 48], [9.5, -66], [-9.5, -66],
+    [9.5, 66], [-9.5, 66],
+    // Doğu-Batı ana cadde ağaç sırası
+    [30, -9.5], [-30, -9.5], [48, -9.5], [-48, -9.5],
+    [30, 9.5], [-30, 9.5], [48, 9.5], [-48, 9.5],
+    // Dış köşe ve park kenarı ağaçları
+    [-66, -86], [66, -86], [-66, 86], [66, 86],
+    [-86, -46], [86, -10], [86, 10], [-66, -34]
+  ];
+  coords.forEach(([x, z], i) => {
+    const sc = 0.92 + (i % 3) * 0.14;
+    placeCustomGLB(_trees[i % _trees.length], 6.8 * sc, 'y', x, z, (i * 1.57) % (Math.PI * 2), null);
+    colliders.push({ cx: x, cz: z, hw: 0.52, hd: 0.52, angle: 0 });
+  });
+})();
 
+// --- 11. 4.500+ GERÇEK 3D OT KÜMESİ (InstancedMesh) ---
 function addInstancedGrass() {
-  // Şeffaf arkaplanlı gerçekçi ince ot yaprağı dokusu
   const gc = document.createElement('canvas'); gc.width = 128; gc.height = 128;
   const gctx = gc.getContext('2d');
   gctx.clearRect(0, 0, 128, 128);
@@ -972,7 +1112,6 @@ function addInstancedGrass() {
   const bladeTex = new THREE.CanvasTexture(gc);
   bladeTex.encoding = THREE.sRGBEncoding;
 
-  // Çapraz 2 düzlem (X şeklinde gerçek oyun otu)
   const p1 = new THREE.PlaneGeometry(0.95, 0.72);
   p1.translate(0, 0.36, 0);
   const p2 = p1.clone();
@@ -1013,16 +1152,16 @@ function addInstancedGrass() {
   const palette = [0xbdb47a, 0x9fa365, 0x8a9155, 0xc7b575, 0x7c854c];
 
   const isBlocked = (x, z) => {
-    if (Math.hypot(x, z) < 10.5) return true;
+    if (Math.hypot(x, z) < 11.5) return true;
     for (const r of mapRoads) {
       const dx = x - r.cx, dz = z - r.cz, cs = Math.cos(r.angle), sn = Math.sin(r.angle);
       const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      if (Math.abs(lx) < r.w / 2 + 2.2 && Math.abs(lz) < r.l / 2) return true;
+      if (Math.abs(lx) < r.w / 2 + 2.3 && Math.abs(lz) < r.l / 2 + 1.0) return true;
     }
     for (const h of mapHouses) {
       const dx = x - h.cx, dz = z - h.cz, cs = Math.cos(h.angle), sn = Math.sin(h.angle);
       const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      if (Math.abs(lx) < h.w / 2 + 1.1 && Math.abs(lz) < h.d / 2 + 1.1) return true;
+      if (Math.abs(lx) < h.w / 2 + 1.4 && Math.abs(lz) < h.d / 2 + 1.4) return true;
     }
     return false;
   };
@@ -1051,139 +1190,100 @@ function addInstancedGrass() {
   if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   scene.add(inst);
 }
-
 addInstancedGrass();
 
-
-// --- EXTRA_GLB_TREES: 4 Yeni .glb Ağaç Modelini Ekstra Olarak Dağıt ---
-(function addExtraGLBTrees() {
-  const _trees = ['tree.glb', 'tree2.glb', 'tree3.glb', 'tree4.glb'];
-  const coords = [
-    [-46,-16],[-76,-26],[-48,-64],[-18,-78],[12,-58],[48,-52],[84,-24],[82,-68],
-    [36,-4],[66,6],[84,28],[52,48],[78,56],[36,78],[14,76],[-12,72],
-    [-46,52],[-76,46],[-82,12],[-66,-8],[-34,-30],[26,38],[-24,36],[54,-74]
-  ];
-  coords.forEach(([x, z], i) => {
-    const sc = 0.9 + (i % 3) * 0.2;
-    placeCustomGLB(_trees[i % _trees.length], 6.8 * sc, 'y', x, z, (i * 1.7) % (Math.PI * 2), null);
-    colliders.push({ cx: x, cz: z, hw: 0.55, hd: 0.55, angle: 0 });
-  });
-})();
-
-
-// --- EXTRA_GLB_HOUSES: Yeni Eklenen 2 Ev Modeli (Diğer objelere dokunmaz) ---
-(function addExtraGLBHouses() {
-  const _houses = ["house1.glb"];
-  const spots = [
-    [-82, -80, 0.4, 13],
-    [82, -82, -0.6, 14],
-    [82, 82, 2.5, 13],
-    [-82, 80, 1.1, 14],
-    [84, 4, -1.5, 13],
-    [-84, -4, 1.5, 14]
-  ];
-  spots.forEach(([x, z, ang, size], i) => {
-    placeCustomGLB(_houses[i % _houses.length], size, "maxXZ", x, z, ang, null);
-    colliders.push({ cx: x, cz: z, hw: size * 0.44, hd: size * 0.44, angle: ang });
-    mapHouses.push({ cx: x, cz: z, w: size * 0.85, d: size * 0.85, angle: ang, color: 0xb45309 });
-  });
-})();
-
-
-// --- EXTRA_BIG_BUILDINGS: Big Building by Quaternius ---
-(function addBigBuildings() {
-  const spots = [
-    [4, -84, 0, 18],
-    [-4, 84, Math.PI, 18],
-    [84, -46, -Math.PI / 2, 17]
-  ];
-  spots.forEach(([x, z, ang, size]) => {
-    placeCustomGLB("big_building.glb", size, "maxXZ", x, z, ang, null);
-    colliders.push({ cx: x, cz: z, hw: size * 0.45, hd: size * 0.45, angle: ang });
-    mapHouses.push({ cx: x, cz: z, w: size * 0.85, d: size * 0.85, angle: ang, color: 0x7f1d1d });
-  });
-})();
-// --- FIX_ALL_OVERLAPS: İç Mekân Ev İçindeki Çalı/Ağaçları ve Yoldaki Engelleri Temizle ---
-(function cleanOverlaps() {
-  const houseX = -56, houseZ = -12;
-
-  // Yol hattına veya ev içine giren ağaç/çalı objelerini sahneden temizle
-  const toRemove = [];
-  scene.traverse(obj => {
-    if (obj === scene || obj === ground || obj === skyMesh) return;
-    if (!obj.parent || obj.parent !== scene) return;
-    const p = obj.position;
-    if (!p || (p.x === 0 && p.z === 0)) return;
-
-    // 1. House interior içindeki çalı veya ağaç
-    const dHouse = Math.hypot(p.x - houseX, p.z - houseZ);
-    if (dHouse < 11.5) {
-      // Sadece evin kendisi (house_interior) kalsın; küçük çalı/ağaçları kaldır
-      const box = new THREE.Box3().setFromObject(obj);
-      const sz = new THREE.Vector3(); box.getSize(sz);
-      const maxDim = Math.max(sz.x, sz.y, sz.z);
-      if (maxDim > 0 && maxDim < 11) {
-        toRemove.push(obj);
-        return;
-      }
-    }
-
-    // 2. Asfalt yol üstüne taşan ağaç/çalıları kenara çek
-    for (const r of mapRoads) {
-      const dx = p.x - r.cx, dz = p.z - r.cz;
-      const cs = Math.cos(r.angle), sn = Math.sin(r.angle);
-      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      if (Math.abs(lx) < r.w / 2 + 2.4 && Math.abs(lz) < r.l / 2 + 1.0) {
-        const box = new THREE.Box3().setFromObject(obj);
-        const sz = new THREE.Vector3(); box.getSize(sz);
-        const maxDim = Math.max(sz.x, sz.y, sz.z);
-        if (maxDim > 0 && maxDim < 10) {
-          const sign = lx >= 0 ? 1 : -1;
-          const targetLx = sign * (r.w / 2 + 4.8);
-          obj.position.x = r.cx + targetLx * cs + lz * sn;
-          obj.position.z = r.cz - targetLx * sn + lz * cs;
-        }
-      }
-    }
-  });
-
-  toRemove.forEach(o => scene.remove(o));
-
-  // hideSpots listesinden ev içine düşen çalıları çıkar
-  for (let i = hideSpots.length - 1; i >= 0; i--) {
-    if (Math.hypot(hideSpots[i].x - houseX, hideSpots[i].z - houseZ) < 11.5) {
-      hideSpots.splice(i, 1);
-    }
-  }
-})();
-
-
-// --- EXTRA_ANIMALS_COW_DOG: İnek ve Köpek Modelleri ---
-(function addAnimals() {
+// --- 12. CANLI HAYVANLAR (Batı Merasında Otlayan İnekler, Bahçe ve Parkta Koşan Köpekler) ---
+const liveAnimals = [];
+(function addOrderedAnimals() {
   const cows = [
-    [-42, -52, 0.7, 2.2],
-    [46, -64, -1.1, 2.2],
-    [-68, 22, 1.8, 2.2],
-    [54, 68, -0.4, 2.2]
+    [-74, -38, 0.5, 2.2],
+    [-83, -30, -0.8, 2.2],
+    [-73, -20, 1.4, 2.2],
+    [-83, -14, -1.9, 2.2]
   ];
   const dogs = [
-    [18, 28, 0.5, 1.05],
-    [-22, -14, 2.1, 1.05],
-    [34, -18, -0.8, 1.05],
-    [-36, 44, 1.2, 1.05],
-    [62, 16, -1.6, 1.05],
-    [-12, 66, 0.2, 1.05]
+    [-19, 36, 0.4, 1.05],
+    [28, -16, -0.7, 1.05],
+    [-28, -16, 0.9, 1.05],
+    [32, 16, 2.3, 1.05],
+    [-68, 26, 1.5, 1.05],
+    [68, -20, -1.5, 1.05]
   ];
   cows.forEach(([x, z, ang, h]) => {
-    placeCustomGLB("cow.glb", h, "y", x, z, ang, null);
-    colliders.push({ cx: x, cz: z, hw: 0.75, hd: 1.15, angle: ang });
+    const col = { cx: x, cz: z, hw: 0.75, hd: 1.15, angle: ang };
+    colliders.push(col);
+    const entry = {
+      type: 'cow', mesh: null, col,
+      homeX: x, homeZ: z, x, z, rotY: ang,
+      tx: x, tz: z, minX: -87, maxX: -67, minZ: -43, maxZ: -11,
+      radius: 6.5, speed: 0.95, wait: 1 + Math.random() * 4, phase: Math.random() * 6
+    };
+    liveAnimals.push(entry);
+    placeCustomGLB("cow.glb", h, "y", x, z, ang, null, (clone) => { entry.mesh = clone; });
   });
   dogs.forEach(([x, z, ang, h]) => {
-    placeCustomGLB("dog.glb", h, "y", x, z, ang, null);
-    colliders.push({ cx: x, cz: z, hw: 0.35, hd: 0.55, angle: ang });
+    const col = { cx: x, cz: z, hw: 0.35, hd: 0.55, angle: ang };
+    colliders.push(col);
+    const entry = {
+      type: 'dog', mesh: null, col,
+      homeX: x, homeZ: z, x, z, rotY: ang,
+      tx: x, tz: z, minX: x - 4.2, maxX: x + 4.2, minZ: z - 4.2, maxZ: z + 4.2,
+      radius: 4.0, speed: 2.35, wait: 0.5 + Math.random() * 2.5, phase: Math.random() * 6
+    };
+    liveAnimals.push(entry);
+    placeCustomGLB("dog.glb", h, "y", x, z, ang, null, (clone) => { entry.mesh = clone; });
   });
 })();
 
+function updateLiveAnimals(dt, now) {
+  for (const a of liveAnimals) {
+    if (!a.mesh) continue;
+    if (a.wait > 0) {
+      a.wait -= dt;
+      if (a.type === 'cow') {
+        // Otlarken hafif baş eğme/nefes animasyonu
+        a.mesh.rotation.x = Math.sin(now * 0.002 + a.phase) * 0.06 + 0.05;
+        a.mesh.position.y = 0;
+      } else {
+        a.mesh.rotation.x *= 0.85;
+        a.mesh.position.y = Math.abs(Math.sin(now * 0.004 + a.phase)) * 0.03;
+      }
+      if (a.wait <= 0) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 1.4 + Math.random() * a.radius;
+        a.tx = Math.max(a.minX, Math.min(a.maxX, a.homeX + Math.cos(ang) * dist));
+        a.tz = Math.max(a.minZ, Math.min(a.maxZ, a.homeZ + Math.sin(ang) * dist));
+      }
+    } else {
+      const dx = a.tx - a.x, dz = a.tz - a.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.25) {
+        a.wait = a.type === 'cow' ? (2.5 + Math.random() * 5.0) : (1.2 + Math.random() * 3.0);
+        continue;
+      }
+      const step = Math.min(dist, a.speed * dt);
+      a.x += (dx / dist) * step;
+      a.z += (dz / dist) * step;
+      const targetRot = Math.atan2(dx, dz);
+      let diff = targetRot - a.rotY;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      a.rotY += diff * Math.min(1, 5.5 * dt);
+
+      a.mesh.position.x = a.x;
+      a.mesh.position.z = a.z;
+      a.mesh.rotation.y = a.rotY;
+      a.mesh.rotation.x *= 0.85;
+      a.mesh.position.y = a.type === 'dog'
+        ? Math.abs(Math.sin(now * 0.015 + a.phase)) * 0.14
+        : Math.abs(Math.sin(now * 0.007 + a.phase)) * 0.04;
+
+      a.col.cx = a.x;
+      a.col.cz = a.z;
+      a.col.angle = a.rotY;
+    }
+  }
+}
 
 // --- GERÇEKÇİ 3D ANİMASYONLU KARAKTER YÜKLEYİCİ (player.glb) ---
 let playerModelTemplate = null, playerModelAnims = [];
@@ -1356,7 +1456,7 @@ function createPlayerMesh(name, color, gender = 'male', outfit = 'street') {
 
   const label = createNameSprite(name);
   group.add(label); scene.add(group);
-  const pObj = { group, bodyGroup, char3DGroup, mixer: null, actions: null, activeAction: 'idle', ufoGroup, carGroup, currentCarModel: -1, leftArm, rightArm, leftLeg, rightLeg, mats, mask, crown, neonArmor, ring, spotRing, slowRing, label };
+  const pObj = { group, bodyGroup, char3DGroup, crouchBlend: 0, mixer: null, actions: null, activeAction: 'idle', ufoGroup, carGroup, currentCarModel: -1, leftArm, rightArm, leftLeg, rightLeg, mats, mask, crown, neonArmor, ring, spotRing, slowRing, label };
   attachPlayer3DModel(pObj);
   return pObj;
 }
@@ -1397,8 +1497,26 @@ function toggleCameraMode() {
   }
 }
 document.getElementById('cam-btn').onclick = toggleCameraMode;
-renderer.domElement.addEventListener('click', () => {
-  if (isFirstPerson && !myState.ufo && myId && document.getElementById('shop-modal').style.display !== 'flex') renderer.domElement.requestPointerLock?.();
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || !myId) return;
+  if (document.getElementById('shop-modal').style.display === 'flex' || nameGuessTargetId) return;
+
+  // Kural 7: Ebe görüşündeki birine Sol Tık yapınca isim seçme penceresi açılır
+  if (gameState === 'seeking' && myState.role === 'seeker') {
+    if (isFirstPerson && !myState.ufo && document.pointerLockElement !== renderer.domElement) {
+      renderer.domElement.requestPointerLock?.();
+      return;
+    }
+    const pickedId = pickVisibleTarget(e);
+    if (pickedId) {
+      openNameGuessModal(pickedId);
+      return;
+    }
+  }
+
+  if (isFirstPerson && !myState.ufo && document.pointerLockElement !== renderer.domElement) {
+    renderer.domElement.requestPointerLock?.();
+  }
 });
 document.addEventListener('pointerlockchange', () => {
   document.getElementById('fps-hint').style.display = (isFirstPerson && !myState.ufo && document.pointerLockElement !== renderer.domElement) ? 'block' : 'none';
@@ -1408,13 +1526,32 @@ document.addEventListener('mousemove', (e) => {
     fpsYaw -= e.movementX * 0.0024;
     fpsPitch = Math.max(-0.55, Math.min(0.55, fpsPitch - e.movementY * 0.002));
     myState.rotY = fpsYaw;
+  } else if (!isFirstPerson && myId && gameState === 'seeking' && myState.role === 'seeker' && !myState.car && !myState.ufo && !nameGuessTargetId) {
+    // Yukarıdan modda görüş konisini fareyle döndür
+    const ndc = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hitPt = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(groundPlane, hitPt)) {
+      const dx = hitPt.x - myState.x, dz = hitPt.z - myState.z;
+      if (Math.hypot(dx, dz) > 0.6) {
+        myState.rotY = Math.atan2(dx, dz);
+        lastTopDownAimAt = performance.now();
+      }
+    }
   }
 });
 
 let ws = null, myId = null;
-let myState = { x: 0, z: 8, rotY: 0, role: 'hider', hidden: false, spotted: false, safe: false, invis: false, slowed: false, ufo: false, car: false, carModel: 0, coins: 500 };
+let myState = { x: 0, z: 8, rotY: 0, role: 'hider', hidden: false, crouched: false, spotted: false, safe: false, invis: false, slowed: false, ufo: false, car: false, carModel: 0, coins: 500 };
 let carSpeed = 0, nearCar = null, activeDrivenCar = null, jumpVel = 0, jumpHeight = 0;
 let gameState = 'lobby', isNight = false, stamina = 100, isExhausted = false, spotCandidate = null;
+let latestStatePlayers = [], nameGuessTargetId = null, nameGuessOptions = [], hidingTooCloseToSobe = false, lastTopDownAimAt = 0;
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const SAKLAMBAC_V2_INTEGRATED = true;
+const FEATURES_V3_INTEGRATED = true;
+let crouchToggle = false, localCrouchBlend = 0;
+let spectateMode = 'follow', spectateTargetId = null;
 const remotePlayers = new Map(), decoyMeshes = new Map(), smokeMeshes = new Map(), projMeshes = new Map();
 
 window.usePower = (power) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'use_power', power })); };
@@ -1424,15 +1561,60 @@ window.addVipCoins = () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send
 document.getElementById('shop-open-btn').onclick = () => { if (document.pointerLockElement) document.exitPointerLock?.(); document.getElementById('shop-modal').style.display = 'flex'; };
 document.getElementById('shop-close-btn').onclick = () => document.getElementById('shop-modal').style.display = 'none';
 document.getElementById('night-btn').onclick = () => { if (ws) ws.send(JSON.stringify({ type: 'toggle_night' })); };
+document.getElementById('add-bot-btn').onclick = () => { if (ws) ws.send(JSON.stringify({ type: 'add_bot' })); };
+document.getElementById('clear-bot-btn').onclick = () => { if (ws) ws.send(JSON.stringify({ type: 'clear_bots' })); };
 document.getElementById('sound-btn').onclick = toggleSound;
 renderer.domElement.addEventListener('contextmenu', e => { e.preventDefault(); if (myId) window.usePower('slow'); });
 
 const keys = {};
 window.addEventListener('keydown', e => {
+  // İsim seçme penceresi açıksa 1-9 ve ESC çalışır
+  if (nameGuessTargetId) {
+    if (e.code === 'Escape') { closeNameGuessModal(); return; }
+    if (e.code.startsWith('Digit')) {
+      const idx = Number(e.code.replace('Digit', '')) - 1;
+      if (idx >= 0 && idx < nameGuessOptions.length) {
+        submitNameGuess(nameGuessOptions[idx].id);
+      }
+    }
+    return;
+  }
+
   keys[e.code] = true;
+
+  // Kural 1: Sayma aşamasında ebe hareket etmeye çalışırsa +5 sn ceza
+  if (gameState === 'hiding' && myState.role === 'seeker' && !e.repeat) {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'peek_penalty' }));
+      return;
+    }
+  }
+
+  if (e.code === 'Tab' && myId) {
+    e.preventDefault();
+    renderTabScoreboard();
+    document.getElementById('tab-scoreboard').style.display = 'flex';
+    return;
+  }
   if (e.code === 'KeyV' && myId) toggleCameraMode();
-  if ((e.code === 'Space' || e.code === 'KeyE') && spotCandidate && ws) ws.send(JSON.stringify({ type: 'spot', targetId: spotCandidate.id }));
+  if (e.code === 'KeyC' && !e.repeat && myId && !myState.car && !myState.ufo) {
+    crouchToggle = !crouchToggle;
+  }
+  if (gameState === 'seeking' && myState.role === 'caught' && !e.repeat) {
+    if (e.code === 'KeyQ') { spectateMode = 'follow'; cycleSpectateTarget(-1); return; }
+    if (e.code === 'KeyE') { spectateMode = 'follow'; cycleSpectateTarget(1); return; }
+    if (e.code === 'KeyR') {
+      spectateMode = spectateMode === 'follow' ? 'free' : 'follow';
+      addLog(spectateMode === 'follow' ? '🎥 Seyirci Kamerası: Oyuncu Takip Modu' : '👻 Seyirci Kamerası: Serbest Hayalet Modu');
+      return;
+    }
+  }
+  if (e.code === 'KeyE' && spotCandidate && gameState === 'seeking' && myState.role === 'seeker') {
+    openNameGuessModal(spotCandidate.id);
+  }
   if (e.code === 'Space' && !e.repeat && myId && !myState.car && !myState.ufo && jumpHeight <= 0.01) {
+    crouchToggle = false;
+    myState.crouched = false;
     jumpVel = 8.4;
   }
   if (e.code === 'Digit1') window.usePower('invis');
@@ -1463,7 +1645,13 @@ window.addEventListener('keydown', e => {
     setTimeout(() => playTone(420, 'sawtooth', 0.2, 0.12), 40);
   }
 });
-window.addEventListener('keyup', e => keys[e.code] = false);
+window.addEventListener('keyup', e => {
+  keys[e.code] = false;
+  if (e.code === 'Tab') {
+    const tb = document.getElementById('tab-scoreboard');
+    if (tb) tb.style.display = 'none';
+  }
+});
 
 function addLog(text) {
   const el = document.createElement('div'); el.className = 'log-item'; el.textContent = text;
@@ -1511,6 +1699,8 @@ document.getElementById('join-btn').onclick = () => {
       document.getElementById('room-label').textContent = data.room;
     }
     if (data.type === 'system') addLog(data.text);
+    if (data.type === 'announce') showAnnouncement(data.title, data.sub, data.style);
+    if (data.type === 'round_summary') showRoundSummary(data);
     if (data.type === 'car_park') {
       const pc = parkedCars[data.carIndex];
       if (pc) {
@@ -1528,19 +1718,44 @@ document.getElementById('join-btn').onclick = () => {
       if (data.fx === 'confetti') spawnBurst(data.x, data.z, 0xfbbf24, 28, 10);
       if (data.fx === 'decoy_bust') spawnBurst(data.x, data.z, 0xe84393, 24, 8);
       if (data.fx === 'slow_hit') spawnBurst(data.x, data.z, 0x38bdf8, 16, 6);
+      if (data.fx === 'canak_comlek') {
+        closeNameGuessModal();
+        spawnBurst(0, 0, 0xef4444, 36, 12);
+        spawnBurst(0, 0, 0xfacc15, 24, 9);
+      }
     }
 
     if (data.type === 'state') {
       if (data.isNight !== isNight) applyDayNight(data.isNight);
+      const prevGameState = gameState;
       gameState = data.state;
       document.getElementById('count-label').textContent = data.players.length;
       document.getElementById('night-btn').style.display = data.state === 'lobby' ? 'inline-block' : 'none';
+      const showBotBtns = (data.state === 'lobby' || data.state === 'ended') ? 'inline-block' : 'none';
+      document.getElementById('add-bot-btn').style.display = showBotBtns;
+      document.getElementById('clear-bot-btn').style.display = showBotBtns;
+      if (data.state === 'hiding') {
+        closeRoundSummary();
+        spectateTargetId = null;
+        spectateMode = 'follow';
+      }
 
       const timerEl = document.getElementById('timer'), startBtn = document.getElementById('start-btn');
       if (data.state === 'lobby') { timerEl.textContent = 'LOBİ'; startBtn.style.display = 'inline-block'; }
       else if (data.state === 'ended') { timerEl.textContent = data.winner; startBtn.style.display = 'inline-block'; }
-      else { timerEl.textContent = `${data.state === 'hiding' ? 'SAKLAN: ' : 'ARA: '}${data.timer}s`; startBtn.style.display = 'none'; }
+      else {
+        const me = data.players.find(pl => pl.id === myId);
+        const phaseLabel = data.state === 'hiding'
+          ? (me && me.role === 'seeker' ? 'SAYIYORSUN: ' : 'SAKLAN: ')
+          : (me && me.role === 'seeker' ? 'ARA: ' : (me && me.safe ? 'KURTULDUN: ' : 'KALAN SÜRE: '));
+        timerEl.textContent = `${phaseLabel}${data.timer}s`;
+        startBtn.style.display = 'none';
+      }
 
+      latestStatePlayers = data.players || [];
+      if (data.state !== 'seeking' && nameGuessTargetId) closeNameGuessModal();
+      const tabEl = document.getElementById('tab-scoreboard');
+      if (tabEl && tabEl.style.display === 'flex') renderTabScoreboard();
       const activeIds = new Set();
       data.players.forEach(p => {
         activeIds.add(p.id);
@@ -1552,10 +1767,10 @@ document.getElementById('join-btn').onclick = () => {
           if (p.id === myId) { myState.x = p.x; myState.z = p.z; }
         }
         const e = remotePlayers.get(p.id);
-        Object.assign(e, { role: p.role, hidden: p.hidden, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, skin: p.skin, trail: p.trail });
+        Object.assign(e, { role: p.role, isBot: Boolean(p.isBot), hidden: p.hidden, crouched: Boolean(p.crouched), spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, skin: p.skin, trail: p.trail, stats: p.stats });
 
         if (p.id === myId) {
-          if (myState.role !== p.role && data.state === 'hiding') { myState.x = p.x; myState.z = p.z; }
+          if ((myState.role !== p.role || prevGameState !== 'hiding') && data.state === 'hiding') { myState.x = p.x; myState.z = p.z; }
           const _wasDriving = myState.car;
           Object.assign(myState, { role: p.role, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, coins: p.coins });
           if (_wasDriving && !p.car && activeDrivenCar) { parkCarAtCurrentSpot(); carSpeed = 0; }
@@ -1564,6 +1779,7 @@ document.getElementById('join-btn').onclick = () => {
           const rb = document.getElementById('role-badge');
           if (p.role === 'seeker') { rb.textContent = 'ROL: EBE (Gör & SOBE!)'; rb.style.color = '#ff5e57'; }
           else if (p.role === 'caught') { rb.textContent = 'ROL: EBELENDİN'; rb.style.color = '#94a3b8'; }
+          else if (p.safe) { rb.textContent = 'ROL: SOBE YAPTIN (KURTULDUN ✅)'; rb.style.color = '#38bdf8'; }
           else { rb.textContent = 'ROL: SAKLANAN'; rb.style.color = '#38ef7d'; }
 
           const blind = document.getElementById('blind-overlay');
@@ -1653,6 +1869,262 @@ function parkCarAtCurrentSpot() {
   activeDrivenCar = null;
 }
 
+
+// --- KURAL 4 & 5: DUVAR ARKASI GÖRÜŞ HATTI + 110° GÖRÜŞ KONİSİ ---
+function hasLineOfSight(x1, z1, x2, z2) {
+  // Bina, duvar, kaya ve araç çarpışma kutularıyla 2D segment kesişimi
+  for (const c of colliders) {
+    // Küçük bank, çöp kovası, yangın musluğu ve ince ağaç gövdeleri görüşü engellemez
+    if (c.hw <= 0.6 && c.hd <= 0.6) continue;
+    if (c.hw === 1.1 && c.hd === 0.4) continue;
+
+    const cos = Math.cos(c.angle), sin = Math.sin(c.angle);
+    const lx1 = (x1 - c.cx) * cos - (z1 - c.cz) * sin;
+    const lz1 = (x1 - c.cx) * sin + (z1 - c.cz) * cos;
+    const lx2 = (x2 - c.cx) * cos - (z2 - c.cz) * sin;
+    const lz2 = (x2 - c.cx) * sin + (z2 - c.cz) * cos;
+
+    let tmin = 0.02, tmax = 0.98;
+    const dx = lx2 - lx1, dz = lz2 - lz1;
+    if (Math.abs(dx) < 1e-6) {
+      if (lx1 < -c.hw || lx1 > c.hw) continue;
+    } else {
+      let t1 = (-c.hw - lx1) / dx, t2 = (c.hw - lx1) / dx;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (Math.abs(dz) < 1e-6) {
+      if (lz1 < -c.hd || lz1 > c.hd) continue;
+    } else {
+      let t1 = (-c.hd - lz1) / dz, t2 = (c.hd - lz1) / dz;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    return false;
+  }
+
+  // Sis bombası bulutu görüş hattını keser
+  for (const sm of smokeMeshes.values()) {
+    const sx = sm.position.x, sz = sm.position.z;
+    const dx = x2 - x1, dz = z2 - z1;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 0.01) continue;
+    const t = Math.max(0, Math.min(1, ((sx - x1) * dx + (sz - z1) * dz) / lenSq));
+    const px = x1 + t * dx, pz = z1 + t * dz;
+    if (Math.hypot(sx - px, sz - pz) < 4.5) return false;
+  }
+  return true;
+}
+
+function isInVisionCone(tx, tz, halfAngleCos = 0.5735) {
+  const dx = tx - myState.x, dz = tz - myState.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1.2) return true;
+  const yaw = isFirstPerson ? fpsYaw : myState.rotY;
+  const dot = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / dist;
+  return dot >= halfAngleCos;
+}
+
+function pickVisibleTarget(mouseEvent) {
+  const candidates = [];
+  for (const [id, e] of remotePlayers.entries()) {
+    if (id === myId || e.role !== 'hider' || e.safe || e.invis || !e.meshObj.group.visible) continue;
+    candidates.push({ id, x: e.meshObj.group.position.x, z: e.meshObj.group.position.z, group: e.meshObj.group });
+  }
+  for (const [id, dm] of decoyMeshes.entries()) {
+    if (!dm.meshObj.group.visible) continue;
+    candidates.push({ id, x: dm.meshObj.group.position.x, z: dm.meshObj.group.position.z, group: dm.meshObj.group });
+  }
+  if (candidates.length === 0) return null;
+
+  if (isFirstPerson && !myState.ufo) {
+    // FPS modunda nişangah (+) merkezine en yakın görünen oyuncu
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    let bestId = null, bestDot = 0.965;
+    for (const c of candidates) {
+      const to = new THREE.Vector3(c.x - camera.position.x, 1.15 - camera.position.y, c.z - camera.position.z);
+      const dist = to.length();
+      if (dist > 34) continue;
+      to.normalize();
+      const d = dir.dot(to);
+      if (d > bestDot) { bestDot = d; bestId = c.id; }
+    }
+    return bestId;
+  } else {
+    // Yukarıdan / UFO modunda fare tıklamasının altındaki görünen oyuncu
+    const ndc = new THREE.Vector2(
+      (mouseEvent.clientX / window.innerWidth) * 2 - 1,
+      -(mouseEvent.clientY / window.innerHeight) * 2 + 1
+    );
+    raycaster.setFromCamera(ndc, camera);
+    const hitPt = new THREE.Vector3();
+    if (!raycaster.ray.intersectPlane(groundPlane, hitPt)) return null;
+    let bestId = null, bestD = 2.6;
+    for (const c of candidates) {
+      const d = Math.hypot(c.x - hitPt.x, c.z - hitPt.z);
+      if (d < bestD) { bestD = d; bestId = c.id; }
+    }
+    return bestId;
+  }
+}
+
+window.openNameGuessModal = function(targetId) {
+  const hiders = latestStatePlayers
+    .filter(p => p.id !== myId && p.role === 'hider' && !p.safe)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (hiders.length === 0) return;
+
+  nameGuessTargetId = targetId;
+  nameGuessOptions = hiders;
+
+  if (document.pointerLockElement) document.exitPointerLock?.();
+
+  const listEl = document.getElementById('guess-list');
+  listEl.innerHTML = '';
+  hiders.forEach((h, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'guess-btn';
+    btn.textContent = `[${i + 1}] ${h.name}`;
+    btn.onclick = () => submitNameGuess(h.id);
+    listEl.appendChild(btn);
+  });
+  document.getElementById('name-guess-modal').style.display = 'flex';
+};
+
+window.closeNameGuessModal = function() {
+  nameGuessTargetId = null;
+  nameGuessOptions = [];
+  const modal = document.getElementById('name-guess-modal');
+  if (modal) modal.style.display = 'none';
+};
+
+window.submitNameGuess = function(guessedId) {
+  if (!nameGuessTargetId || !ws || ws.readyState !== WebSocket.OPEN) {
+    closeNameGuessModal();
+    return;
+  }
+  ws.send(JSON.stringify({ type: 'spot', targetId: nameGuessTargetId, guessedId }));
+  closeNameGuessModal();
+  if (isFirstPerson && !myState.ufo) renderer.domElement.requestPointerLock?.();
+};
+
+let announceTimer = null;
+function showAnnouncement(title, sub, style = 'sobe') {
+  const wrap = document.getElementById('announce-overlay');
+  const card = document.getElementById('ann-card');
+  const tEl = document.getElementById('ann-title');
+  const sEl = document.getElementById('ann-sub');
+  if (!wrap || !card) return;
+  card.className = 'ann-card ' + (style === 'explode' ? 'ann-explode' : 'ann-sobe');
+  tEl.textContent = title || '';
+  sEl.textContent = sub || '';
+  wrap.style.display = 'flex';
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => { wrap.style.display = 'none'; }, 4200);
+}
+
+
+// --- TUR SONU SKOR ÖZETİ, TAB TABLOSU VE SEYİRCİ KAMERASI ---
+window.showRoundSummary = function(data) {
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  document.getElementById('sum-winner').textContent = '🏆 ' + (data.winner || 'TUR BİTTİ');
+  document.getElementById('sum-meta').textContent =
+    '⏱️ Süre: ' + (data.durationSec || 0) + ' sn   •   🔄 Sonraki Ebe: ' + (data.nextSeekerName || '-');
+  const tbody = document.getElementById('sum-tbody');
+  tbody.innerHTML = '';
+  (data.rows || []).forEach(r => {
+    const tr = document.createElement('tr');
+    let badge = '<span class="badge-role" style="background:#065f46;color:#6ee7b7;">🌿 Hayatta</span>';
+    if (r.role === 'seeker') badge = '<span class="badge-role" style="background:#7f1d1d;color:#fca5a5;">👑 EBE</span>';
+    else if (r.safe) badge = '<span class="badge-role" style="background:#1e3a8a;color:#93c5fd;">🏃 Kurtuldu</span>';
+    else if (r.role === 'caught') badge = r.isFirstCaught ? '<span class="badge-role" style="background:#b45309;color:#fef3c7;">🎯 İlk Ebelenen (Yeni Ebe)</span>' : '<span class="badge-role" style="background:#334155;color:#cbd5e1;">👻 Ebelendi</span>';
+    tr.innerHTML =
+      '<td><strong>' + r.name + '</strong></td>' +
+      '<td>' + badge + '</td>' +
+      '<td>' + (r.roundCatches || 0) + '</td>' +
+      '<td>' + (r.roundSaved ? '✅' : '—') + '</td>' +
+      '<td>' + (r.roundCanak ? '💥 ' + r.roundCanak : '0') + '</td>' +
+      '<td style="color:#fbbf24;font-weight:800;">🪙 ' + r.coins + '</td>';
+    tbody.appendChild(tr);
+  });
+  document.getElementById('summary-modal').style.display = 'flex';
+};
+
+window.closeRoundSummary = function() {
+  const el = document.getElementById('summary-modal');
+  if (el) el.style.display = 'none';
+};
+
+window.closeSummaryAndStart = function() {
+  closeRoundSummary();
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'start' }));
+};
+
+function renderTabScoreboard() {
+  const tbody = document.getElementById('tab-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+  const sorted = [...latestStatePlayers].sort((a, b) => (b.coins || 0) - (a.coins || 0));
+  sorted.forEach(p => {
+    const tr = document.createElement('tr');
+    let rText = p.role === 'seeker' ? '👑 Ebe' : (p.role === 'caught' ? '👻 Ebelendi' : (p.safe ? '🏃 Kurtuldu' : '🌿 Saklanan'));
+    if (gameState === 'lobby') rText = '🏠 Lobi';
+    const st = p.stats || {};
+    tr.innerHTML =
+      '<td><strong>' + p.name + (p.id === myId ? ' (Sen)' : '') + '</strong></td>' +
+      '<td>' + rText + '</td>' +
+      '<td>' + (st.catches || 0) + '</td>' +
+      '<td>' + (st.saves || 0) + '</td>' +
+      '<td style="color:#fbbf24;font-weight:800;">🪙 ' + (p.coins || 0) + '</td>';
+    tbody.appendChild(tr);
+  });
+}
+
+function getSpectateCandidates() {
+  const list = [];
+  for (const [id, e] of remotePlayers.entries()) {
+    if (id === myId || e.role === 'caught') continue;
+    list.push(e);
+  }
+  return list;
+}
+
+function getValidSpectateTarget() {
+  const list = getSpectateCandidates();
+  if (list.length === 0) return null;
+  const found = list.find(e => e.id === spectateTargetId);
+  if (found) return found;
+  spectateTargetId = list[0].id;
+  return list[0];
+}
+
+function cycleSpectateTarget(dir) {
+  const list = getSpectateCandidates();
+  if (list.length === 0) return;
+  const idx = list.findIndex(e => e.id === spectateTargetId);
+  const next = list[(idx + dir + list.length) % list.length];
+  spectateTargetId = next.id;
+}
+
+function updateSpectatorBar(target) {
+  const bar = document.getElementById('spectator-bar');
+  if (!bar) return;
+  if (gameState === 'seeking' && myState.role === 'caught') {
+    bar.style.display = 'block';
+    if (spectateMode === 'follow' && target) {
+      const rBadge = target.role === 'seeker' ? '👑 EBE' : (target.safe ? '🏃 KURTULDU' : '🌿 SAKLANAN');
+      bar.innerHTML = '🎥 İZLENİYOR: <span>' + target.name + '</span> (' + rBadge + ') &nbsp;|&nbsp; [Q / E] Değiştir &nbsp;•&nbsp; [V] Açı &nbsp;•&nbsp; [R] Serbest Hayalet';
+    } else {
+      bar.innerHTML = '👻 SERBEST HAYALET KAMERASI &nbsp;|&nbsp; [WASD] Gez &nbsp;•&nbsp; [R] Oyuncu İzlemeye Dön';
+    }
+  } else {
+    bar.style.display = 'none';
+  }
+}
+
 function resolveCollisions(x, z, radius = 0.55) {
   let nx = x, nz = z;
   for (const c of colliders) {
@@ -1685,7 +2157,7 @@ function drawMinimap(now) {
     const dist = Math.hypot(px - myState.x, pz - myState.z);
     let show = (gameState === 'lobby' || gameState === 'ended' || myState.role === 'caught' || e.spotted || e.ufo);
     if (myState.role === 'hider' && (e.role === 'hider' || (e.role === 'seeker' && dist < 35))) show = true;
-    if (myState.role === 'seeker' && e.role === 'hider' && !e.hidden && dist < (myState.ufo ? 35 : 22)) show = true;
+    if (myState.role === 'seeker' && e.role === 'hider' && (myState.ufo ? dist < 35 : e.meshObj.group.visible)) show = true;
     if (!show) continue;
     mapCtx.fillStyle = e.ufo ? '#00f5d4' : (e.role === 'seeker' ? '#ff3f34' : (e.spotted ? '#ffd700' : '#38ef7d'));
     mapCtx.beginPath(); mapCtx.arc(toM(px), toM(pz), e.ufo ? 5 : 3.6, 0, Math.PI*2); mapCtx.fill();
@@ -1705,8 +2177,15 @@ function animate(now) {
   lastTime = now;
 
   sobeCrystal.rotation.y = now * 0.002;
+  noCampRing.visible = (gameState === 'hiding' && myState.role === 'hider');
+  visionConeMesh.visible = (gameState === 'seeking' && myState.role === 'seeker' && !isFirstPerson && !myState.ufo);
+  if (visionConeMesh.visible) {
+    visionConeMesh.position.set(myState.x, 0.09, myState.z);
+    visionConeMesh.rotation.y = myState.rotY;
+  }
   sobeCrystal.position.y = 6.7 + Math.sin(now * 0.003) * 0.45;
   hideSpots.forEach(b => b.group.rotation.z = Math.sin(now * 0.002 + b.phase) * 0.035);
+  updateLiveAnimals(dt, now);
 
   for (let i = particles.length - 1; i >= 0; i--) {
     const pt = particles[i]; pt.life -= dt;
@@ -1716,7 +2195,8 @@ function animate(now) {
   }
 
   let isMovingLocally = false;
-  const canMove = myId && !(gameState === 'hiding' && myState.role === 'seeker');
+  const isSpectateFollow = (gameState === 'seeking' && myState.role === 'caught' && spectateMode === 'follow');
+  const canMove = myId && !(gameState === 'hiding' && myState.role === 'seeker') && !isSpectateFollow;
 
   // Yakındaki park edilmiş arabayı kontrol et
   nearCar = null;
@@ -1771,10 +2251,13 @@ function animate(now) {
       if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
     }
 
+    myState.crouched = !myState.car && !myState.ufo && jumpHeight <= 0.01 && (crouchToggle || keys['ControlLeft'] || keys['ControlRight']);
+    localCrouchBlend += ((myState.crouched ? 1 : 0) - localCrouchBlend) * Math.min(1, 14 * dt);
+
     if (dx !== 0 || dz !== 0) {
       isMovingLocally = true;
       const len = Math.hypot(dx, dz); dx /= len; dz /= len;
-      const sprinting = (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
+      const sprinting = !myState.crouched && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
       if (sprinting) {
         stamina = Math.max(0, stamina - 32 * dt);
         if (stamina <= 0) isExhausted = true;
@@ -1784,6 +2267,7 @@ function animate(now) {
       }
 
       let baseSpeed = myState.ufo ? 18.0 : (myState.role === 'seeker' ? 10.6 : 9.8);
+      if (myState.crouched && !myState.ufo) baseSpeed *= 0.58;
       if (myState.slowed && !myState.ufo) baseSpeed *= 0.5;
       const speed = sprinting ? baseSpeed * 1.45 : baseSpeed;
 
@@ -1792,8 +2276,19 @@ function animate(now) {
         myState.x = Math.max(-98, Math.min(98, nextX)); myState.z = Math.max(-98, Math.min(98, nextZ));
       } else {
         const res = resolveCollisions(nextX, nextZ); myState.x = res.x; myState.z = res.z;
+        hidingTooCloseToSobe = false;
+        if (gameState === 'hiding' && myState.role === 'hider') {
+          const dSobe = Math.hypot(myState.x, myState.z);
+          if (dSobe < 12.2) {
+            hidingTooCloseToSobe = true;
+            const ang = dSobe > 0.01 ? Math.atan2(myState.z, myState.x) : 0;
+            myState.x = Math.cos(ang) * 12.2;
+            myState.z = Math.sin(ang) * 12.2;
+          }
+        }
       }
-      if (!isFirstPerson || myState.ufo) myState.rotY = Math.atan2(dx, dz);
+      const topDownAiming = (!isFirstPerson && gameState === 'seeking' && myState.role === 'seeker' && !myState.ufo && (now - lastTopDownAimAt < 1800));
+      if ((!isFirstPerson || myState.ufo) && !topDownAiming) myState.rotY = Math.atan2(dx, dz);
     } else {
       stamina = Math.min(100, stamina + 26 * dt);
       if (isExhausted && stamina >= 25) isExhausted = false;
@@ -1803,7 +2298,7 @@ function animate(now) {
     myState.hidden = !myState.ufo && hideSpots.some(b => Math.hypot(myState.x - b.x, myState.z - b.z) < b.radius * 0.92);
 
     if (ws && ws.readyState === WebSocket.OPEN && now - lastNetSend > 50) {
-      ws.send(JSON.stringify({ type: 'move', x: myState.x, z: myState.z, rotY: myState.rotY, hidden: myState.hidden }));
+      ws.send(JSON.stringify({ type: 'move', x: myState.x, z: myState.z, rotY: myState.rotY, hidden: myState.hidden, crouched: myState.crouched }));
       lastNetSend = now;
     }
   }
@@ -1840,6 +2335,13 @@ function animate(now) {
       m.group.rotation.y = e.targetRotY;
     }
     m.group.position.y += (targetY - m.group.position.y) * 6 * dt;
+    const isCrouched = id === myId ? myState.crouched : Boolean(e.crouched);
+    m.crouchBlend += ((isCrouched ? 1 : 0) - m.crouchBlend) * Math.min(1, 14 * dt);
+    const cScaleY = 1 - m.crouchBlend * 0.34;
+    const cScaleXZ = 1 + m.crouchBlend * 0.06;
+    m.bodyGroup.scale.set(cScaleXZ, cScaleY, cScaleXZ);
+    if (m.char3DGroup) m.char3DGroup.scale.set(cScaleXZ, cScaleY, cScaleXZ);
+    m.label.position.y = 2.68 - m.crouchBlend * 0.62;
 
 
     m.ufoGroup.visible = Boolean(e.ufo);
@@ -1898,28 +2400,71 @@ function animate(now) {
       if (id === myId) lastTrail = now;
     }
 
-    const distToMe = Math.hypot(m.group.position.x - myState.x, m.group.position.z - myState.z);
+    const px = m.group.position.x, pz = m.group.position.z;
+    const distToMe = Math.hypot(px - myState.x, pz - myState.z);
     let visible = true, opacity = 1.0;
 
-    if (id === myId && isFirstPerson && !myState.ufo && !myState.car) visible = false;
-    else if (e.role === 'caught') { opacity = 0.28; if (id !== myId && myState.role !== 'caught') visible = false; }
-    else if (e.invis) {
+    if (id === myId && isFirstPerson && !myState.ufo && !myState.car) {
+      visible = false;
+    } else if (e.role === 'caught') {
+      opacity = 0.28;
+      if (id !== myId && myState.role !== 'caught') visible = false;
+    } else if (e.invis) {
       if (id === myId) opacity = 0.25;
       else if (myState.role === 'seeker') visible = false;
       else opacity = 0.35;
+    } else if (gameState === 'seeking' && myState.role === 'seeker' && id !== myId && e.role === 'hider' && !e.safe) {
+      const specTarget = isSpectateFollow ? getValidSpectateTarget() : null;
+  updateSpectatorBar(specTarget);
+
+  if (specTarget) {
+    const tx = specTarget.meshObj.group.position.x;
+    const ty = specTarget.meshObj.group.position.y;
+    const tz = specTarget.meshObj.group.position.z;
+    const trot = specTarget.meshObj.group.rotation.y;
+    if (isFirstPerson) {
+      const eyeY = (specTarget.crouched ? 1.18 : 1.84) + ty;
+      const bx = tx - Math.sin(trot) * 3.4;
+      const bz = tz - Math.cos(trot) * 3.4;
+      camera.position.x += (bx - camera.position.x) * 10 * dt;
+      camera.position.y += ((eyeY + 0.85) - camera.position.y) * 10 * dt;
+      camera.position.z += (bz - camera.position.z) * 10 * dt;
+      camera.lookAt(tx + Math.sin(trot) * 9, eyeY, tz + Math.cos(trot) * 9);
+    } else {
+      camera.position.x += (tx - camera.position.x) * 8 * dt;
+      camera.position.y += (22.5 - camera.position.y) * 6 * dt;
+      camera.position.z += ((tz + 20) - camera.position.z) * 8 * dt;
+      camera.lookAt(tx, 0, tz);
+    }
+  } else if (myState.ufo) {
+        visible = distToMe <= 34 && (!e.hidden || distToMe <= 12);
+      } else {
+        // Kural 4 & 5: 110° Görüş Konisi + Duvar Arkası Koruması + Çalı 6m kuralı
+        const inCone = isInVisionCone(px, pz, 0.5735);
+        const los = hasLineOfSight(myState.x, myState.z, px, pz);
+        const maxSight = e.hidden ? 6.0 : (e.crouched ? 22.0 : 32.0);
+        if (!inCone || !los || distToMe > maxSight) {
+          visible = false;
+        }
+      }
+      if (e.hidden && visible) opacity = 0.68;
     } else if (e.hidden && e.role === 'hider') {
-      if (id === myId) opacity = 0.42;
-      else if (myState.role === 'seeker' && distToMe > 5.5 && !e.spotted) visible = false;
-      else opacity = 0.55;
+      opacity = id === myId ? 0.42 : 0.55;
     }
 
-    m.label.visible = !(id === myId && isFirstPerson && myState.car);
+    // Kural 6: Arama aşamasında saklananların isim etiketleri ebeye gizlenir
+    const hideLabelFromSeeker = (gameState === 'seeking' && myState.role === 'seeker' && id !== myId && e.role === 'hider' && !e.safe && !e.isBot && !String(id).startsWith('bot_'));
+    m.label.visible = !(id === myId && isFirstPerson && myState.car) && !hideLabelFromSeeker;
     m.group.visible = visible;
     m.mats.forEach(mat => mat.opacity = opacity);
 
-    if (gameState === 'seeking' && myState.role === 'seeker' && id !== myId && e.role === 'hider' && !e.spotted && !e.safe && !e.invis) {
-      const maxR = e.hidden ? 5.5 : (myState.ufo ? 26.0 : 18.0);
-      if (distToMe <= maxR && distToMe < bestSpotDist) { bestSpotDist = distToMe; spotCandidate = e; }
+    // Kural 7: Görünür ve görüş hattındaki en yakın hedef (E veya Sol Tık için)
+    if (gameState === 'seeking' && myState.role === 'seeker' && id !== myId && e.role === 'hider' && !e.safe && !e.invis && visible) {
+      const maxTargetR = e.hidden ? 6.0 : (myState.ufo ? 30.0 : 24.0);
+      if (distToMe <= maxTargetR && distToMe < bestSpotDist) {
+        bestSpotDist = distToMe;
+        spotCandidate = e;
+      }
     }
   }
 
@@ -1950,7 +2495,16 @@ function animate(now) {
 
     if (gameState === 'seeking' && myState.role === 'seeker') {
       const d = Math.hypot(dm.x - myState.x, dm.z - myState.z);
-      if (d <= (myState.ufo ? 26.0 : 18.0) && d < bestSpotDist) { bestSpotDist = d; spotCandidate = { id: dm.id, name: dm.name }; }
+      const dVis = myState.ufo ? (d <= 34) : (d <= 32 && isInVisionCone(dm.x, dm.z, 0.5735) && hasLineOfSight(myState.x, myState.z, dm.x, dm.z));
+      m.group.visible = dVis;
+      m.label.visible = false;
+      if (dVis && d <= (myState.ufo ? 30.0 : 24.0) && d < bestSpotDist) {
+        bestSpotDist = d;
+        spotCandidate = { id: dm.id, name: dm.name };
+      }
+    } else {
+      m.group.visible = true;
+      m.label.visible = true;
     }
   }
 
@@ -1972,19 +2526,28 @@ function animate(now) {
     banner.textContent = '🚗 ARACI SÜR (80 🪙) — [G] TUŞUNA BAS!';
   } else if (myState.ufo) {
     banner.style.display = 'block'; banner.style.background = '#00f5d4'; banner.style.color = '#082f49';
-    banner.textContent = spotCandidate ? `🛸 UFO TARAMASI: ${spotCandidate.name} GÖRÜNDÜ! [BOŞLUK / E] BAS!` : '🛸 UFO AKTİF! MAHALLEYİ GÖKYÜZÜNDEN TARA!';
+    banner.textContent = spotCandidate ? '🛸 UFO TARAMASI: BİRİNİ GÖRDÜN! [SOL TIK / E] İSMİNİ SÖYLE!' : '🛸 UFO AKTİF! MAHALLEYİ GÖKYÜZÜNDEN TARA!';
   } else if (myState.invis) {
     banner.style.display = 'block'; banner.style.background = '#8b5cf6'; banner.style.color = '#fff';
     banner.textContent = '👻 VIP GÖRÜNMEZLİK AKTİF! EBE SENİ GÖREMEZ!';
   } else if (spotCandidate) {
     banner.style.display = 'block'; banner.style.background = '#ffd700'; banner.style.color = '#111827';
-    banner.textContent = `👀 ${spotCandidate.name} GÖRÜNDÜ! [BOŞLUK / E] BAS!`;
+    banner.textContent = '👀 BİRİNİ GÖRDÜN! [SOL TIK / E] İSMİNİ SÖYLE!';
   } else if (myState.role === 'seeker' && anySpotted && gameState === 'seeking') {
     banner.style.display = 'block'; banner.style.background = '#ff9f43'; banner.style.color = '#111827';
     banner.textContent = '🔥 İŞARETLEDİN! MERKEZDEKİ SOBE NOKTASINA KOŞ!';
+  } else if (myState.safe && myState.role === 'hider' && gameState === 'seeking') {
+    banner.style.display = 'block'; banner.style.background = '#0284c7'; banner.style.color = '#fff';
+    banner.textContent = '✅ SOBE YAPTIN VE KURTULDUN! Diğer saklananlar bekleniyor...';
   } else if (myState.slowed) {
     banner.style.display = 'block'; banner.style.background = '#0284c7'; banner.style.color = '#fff';
     banner.textContent = '❄️ BUZ SİLAHIYLA VURULDUN! YAVAŞLADIN!';
+  } else if (hidingTooCloseToSobe) {
+    banner.style.display = 'block'; banner.style.background = '#ef4444'; banner.style.color = '#fff';
+    banner.textContent = '🚫 SAKLANMA AŞAMASINDA SOBE NOKTASINA 12m YAKLAŞAMAZSIN!';
+  } else if (myState.crouched && !myState.hidden) {
+    banner.style.display = 'block'; banner.style.background = 'rgba(30,41,59,0.92)'; banner.style.color = '#e2e8f0';
+    banner.textContent = '🦆 EĞİLDİN (Daha Gizli) — [C / Ctrl] Kalk';
   } else if (myState.hidden && myState.role === 'hider') {
     banner.style.display = 'block'; banner.style.background = 'rgba(16,185,129,0.92)'; banner.style.color = '#052e16';
     banner.textContent = '🌿 GİZLENDİN';
@@ -2011,11 +2574,12 @@ function animate(now) {
       camZ + Math.cos(myState.rotY) * 14
     );
   } else if (isFirstPerson) {
-    const bob = isMovingLocally ? Math.sin(now * 0.015) * 0.07 : 0;
-    camera.position.set(myState.x, 1.84 + jumpHeight + bob, myState.z);
+    const bob = isMovingLocally ? Math.sin(now * 0.015) * (myState.crouched ? 0.035 : 0.07) : 0;
+    const eyeH = 1.84 - localCrouchBlend * 0.66;
+    camera.position.set(myState.x, eyeH + jumpHeight + bob, myState.z);
     camera.lookAt(
       myState.x + Math.sin(fpsYaw) * Math.cos(fpsPitch) * 10,
-      1.84 + jumpHeight + Math.sin(fpsPitch) * 10,
+      eyeH + jumpHeight + Math.sin(fpsPitch) * 10,
       myState.z + Math.cos(fpsYaw) * Math.cos(fpsPitch) * 10
     );
   } else {
