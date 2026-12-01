@@ -145,6 +145,32 @@
       display: none; z-index: 16; box-shadow: 0 8px 26px rgba(0,0,0,0.55); text-align: center;
     }
     #spectator-bar span { color: #38bdf8; }
+
+    .panel .row { flex-wrap: wrap; }
+    #minimap-wrap canvas { width: 100%; height: 100%; display: block; }
+    #conn-banner { position: fixed; top: 0; left: 0; right: 0; padding: 10px 14px; text-align: center; background: #b45309; color: #fff; font-weight: 800; font-size: 14px; z-index: 40; display: none; }
+    #conn-banner.fatal { background: #b91c1c; }
+    #help-modal { position: fixed; inset: 0; background: rgba(5, 10, 20, 0.82); z-index: 26; display: none; align-items: center; justify-content: center; backdrop-filter: blur(6px); }
+    .help-box { background: #141e30; border: 1px solid rgba(255,255,255,0.16); border-radius: 20px; padding: 22px 24px; width: 520px; max-width: 94vw; max-height: 90vh; overflow-y: auto; }
+    .help-box h2 { color: #38ef7d; font-size: 20px; margin-bottom: 10px; }
+    .help-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; color: #cbd5e1; }
+    .help-grid kbd { background: #0c1320; border: 1px solid #2e3f5e; border-radius: 6px; padding: 2px 7px; font-weight: 800; color: #fbbf24; font-size: 12px; white-space: nowrap; }
+    .help-sec { grid-column: 1 / -1; color: #94a3b8; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; margin-top: 8px; }
+
+    /* Dokunmatik arayüz */
+    #touch-ui { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 13; }
+    body.touch.in-game #touch-ui { display: block; }
+    #joy-zone { position: absolute; left: 18px; bottom: 76px; width: 140px; height: 140px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.25); pointer-events: auto; touch-action: none; }
+    #joy-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,0.35); }
+    #touch-btns { position: absolute; right: 14px; bottom: 76px; display: grid; grid-template-columns: repeat(3, 56px); gap: 10px; pointer-events: auto; }
+    #touch-btns button { width: 56px; height: 56px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3); background: rgba(15,23,42,0.75); color: #fff; font-size: 11px; font-weight: 800; touch-action: none; }
+    body.touch #minimap-wrap { width: 110px; height: 110px; bottom: auto; top: 96px; right: 10px; }
+    body.touch #log { bottom: auto; top: 96px; width: 190px; }
+    body.touch #crosshair { display: none !important; }
+    body.touch .pwr-btn { min-width: 54px; padding: 5px 6px; }
+    body.touch .pwr-key { display: none; }
+    body.touch #power-bar { bottom: 8px; gap: 5px; }
+    body.touch #stamina-wrap { bottom: 66px; }
   </style>
 </head>
 <body>
@@ -197,7 +223,7 @@
     <div class="panel"><div id="timer">LOBİ</div><div id="role-badge">Bekleniyor...</div></div>
     <div class="panel" style="align-items: flex-end;">
       <div id="coin-badge">🪙 500 Altın</div>
-      <div class="row"><button id="sound-btn" class="btn btn-dark" style="padding:6px 10px; font-size:12px;">🔊 Ses</button><button id="shop-open-btn" class="btn btn-gold" style="padding:6px 14px; font-size:12px;">🛒 Mağaza / VIP</button></div>
+      <div class="row"><button id="sound-btn" class="btn btn-dark" style="padding:6px 10px; font-size:12px;">🔊 Ses</button><button id="quality-btn" class="btn btn-dark" style="padding:6px 10px; font-size:12px;">⚙️ Kalite: Yüksek</button><button id="help-btn" class="btn btn-dark" style="padding:6px 10px; font-size:12px;" aria-label="Yardım">❓</button><button id="shop-open-btn" class="btn btn-gold" style="padding:6px 14px; font-size:12px;">🛒 Mağaza / VIP</button></div>
     </div>
   </div>
 
@@ -227,7 +253,7 @@
         <div class="shop-item" onclick="buyCosmetic('trail_star')"><strong>✨ Yıldız İzi</strong><span>200 🪙</span></div>
         <div class="shop-item" onclick="buyCosmetic('fin_lightning')"><strong>⛈️ Yıldırım Sobe</strong><span>220 🪙</span></div>
         <div class="shop-item" onclick="buyCosmetic('fin_confetti')"><strong>🎉 Konfeti Sobe</strong><span>180 🪙</span></div>
-        <div class="shop-item" style="border-color:#38ef7d;" onclick="addVipCoins()"><strong>💎 +1000 VIP Altın</strong><span style="color:#38ef7d;">TEST ÜCRETSİZ</span></div>
+        <div class="shop-item" id="dev-coins-item" style="border-color:#38ef7d; display:none;" onclick="addVipCoins()"><strong>💎 +1000 VIP Altın</strong><span style="color:#38ef7d;">TEST (?dev=1)</span></div>
       </div>
       <p style="font-size:12px; color:#94a3b8; text-align:center;">Satın aldığın kostüm, iz ve sobe efektleri anında aktif olur!</p>
     </div>
@@ -290,15 +316,73 @@
     </div>
   </div>
 
+
+  <div id="help-modal">
+    <div class="help-box">
+      <div class="row" style="justify-content: space-between;">
+        <h2>❓ Nasıl Oynanır?</h2>
+        <button id="help-close-btn" class="btn btn-dark" style="padding:5px 10px;">✕</button>
+      </div>
+      <div class="help-grid">
+        <div class="help-sec">Hareket</div>
+        <kbd>W A S D / Oklar</kbd><span>Yürü</span>
+        <kbd>Shift</kbd><span>Koş (stamina harcar)</span>
+        <kbd>C / Ctrl</kbd><span>Eğil (daha gizli, yavaş)</span>
+        <kbd>Boşluk</kbd><span>Zıpla</span>
+        <kbd>V</kbd><span>Kamera: Yukarıdan / 1. şahıs</span>
+        <kbd>Tab</kbd><span>Skor tablosu (basılı tut)</span>
+        <kbd>G</kbd><span>Araca bin / in (80 🪙) — <kbd>H</kbd> korna</span>
+        <div class="help-sec">Saklanan olarak</div>
+        <kbd>1</kbd><span>Görünmezlik</span>
+        <kbd>2</kbd><span>Sahte dublör</span>
+        <kbd>3 / F / Sağ tık</kbd><span>Buz silahı</span>
+        <kbd>4</kbd><span>Sis bombası</span>
+        <kbd>5</kbd><span>UFO (ebe)</span>
+        <span style="grid-column: 1 / -1;">Görülürsen merkezdeki <b>Sobe</b> noktasına ebeden önce koş!</span>
+        <div class="help-sec">Ebe olarak</div>
+        <kbd>E / Sol tık</kbd><span>Gördüğün kişiyi seç, sonra ismini söyle (1–9 ile de seçilir)</span>
+        <span style="grid-column: 1 / -1;">Sayma bitmeden hareket etme (+5 sn ceza). Yanlış isim = Çanak Çömlek patlar!</span>
+        <div class="help-sec">Ebelenince (seyirci)</div>
+        <kbd>Q / E</kbd><span>Önceki / sonraki oyuncuyu izle</span>
+        <kbd>R</kbd><span>Serbest hayalet kamerası</span>
+        <div class="help-sec">Genel</div>
+        <kbd>M</kbd><span>Sesi aç / kapat</span>
+        <kbd>Esc</kbd><span>Pencereyi kapat / fareyi bırak</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="touch-ui">
+    <div id="joy-zone"><div id="joy-knob"></div></div>
+    <div id="touch-btns">
+      <button data-key="Space">Zıpla</button>
+      <button data-key="ShiftLeft">Koş</button>
+      <button data-key="KeyC">Eğil</button>
+      <button data-key="KeyG">Araç</button>
+      <button data-key="KeyE">Seç</button>
+      <button data-key="KeyV">Kamera</button>
+    </div>
+  </div>
+
+  <noscript><p style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;z-index:50;">Bu oyunun çalışması için JavaScript gereklidir.</p></noscript>
+
   <div id="stamina-wrap"><div id="stamina-bar"></div></div>
   <div id="minimap-wrap"><canvas id="minimap" width="200" height="200"></canvas><div id="minimap-label">CANLI HARİTA</div></div>
   <div id="log"></div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
-  <script src="game.js?v=hud2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js" integrity="sha384-brr1wFCScwAi+SbB5QEzZ6kd5yjKCrFmRuUqxbw0XQSElYZz7XPg9+lVO8jdV0yX" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" integrity="sha384-fljlqkjWlmSFjkESkQvm77heIZpoWmXEOzlCA7kOpGUH+95Zk0yGfQieWM2q136E" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" integrity="sha384-TNRcLasZnnfIJJskDY5XlrfmsKTjBSy98MtyLuX+3rQWRbpSQvtFIdikNpcOh3SN" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js" integrity="sha384-48sEMz1pIoO9ktrDus6dw7q9KVj242/vYNeNwDA4Lom38S7Sutog0tJLSqRBBZa6" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js" integrity="sha384-uODMim89BXiZh5nBix93duPujeInVvBbLHhqzNTebL4d10Kwpv21B1jYO9M3uOji" crossorigin="anonymous"></script>
+  <script src="config.js?v=3.1"></script>
+  <script src="audio.js?v=3.1"></script>
+  <script src="scene.js?v=3.1"></script>
+  <script src="world.js?v=3.1"></script>
+  <script src="player.js?v=3.1"></script>
+  <script src="client.js?v=3.1"></script>
+  <script src="touch.js?v=3.1"></script>
+  <script src="main.js?v=3.1"></script>
 </body>
 </html>
