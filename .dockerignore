@@ -1,0 +1,12 @@
+node_modules/
+*.bak
+*.log
+public/game.js*
+public/index.html.*
+add-*.js
+apply-*.js
+fix-*.js
+integrate-*.js
+patch-*.js
+polish-*.js
+redesign-*.js

@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>3D Saklambaç — Gerçekçi Mahalle</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { overflow: hidden; background: #0f172a; color: #f8fafc; user-select: none; }
+    canvas#game-canvas { display: block; }
+
+    #join-screen {
+      position: fixed; inset: 0; background: radial-gradient(circle at center, rgba(20, 35, 58, 0.9), rgba(9, 14, 24, 0.97));
+      display: flex; align-items: center; justify-content: center; z-index: 30; backdrop-filter: blur(8px);
+    }
+    .card {
+      background: #141e30; padding: 28px; border-radius: 20px; width: 410px; max-width: 94vw;
+      border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 24px 60px rgba(0,0,0,0.65); text-align: center;
+    }
+    .card h1 { font-size: 25px; margin-bottom: 4px; color: #38ef7d; }
+    .card p { font-size: 12px; color: #94a3b8; margin-bottom: 14px; }
+    .card input {
+      width: 100%; padding: 11px; margin-bottom: 10px; border-radius: 10px;
+      border: 1px solid #2e3f5e; background: #0c1320; color: #fff; font-size: 14px; outline: none;
+    }
+    .sec-label { font-size: 11px; color: #94a3b8; text-align: left; margin: 6px 0 5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }
+    .opt-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .opt-btn {
+      flex: 1; padding: 9px 6px; border-radius: 10px; border: 2px solid #2e3f5e;
+      background: #0c1320; color: #cbd5e1; font-weight: 800; cursor: pointer; font-size: 13px; transition: 0.15s;
+    }
+    .opt-btn.active { border-color: #38ef7d; background: rgba(56, 239, 125, 0.16); color: #fff; }
+    .color-row { display: flex; justify-content: center; gap: 10px; margin-bottom: 16px; }
+    .color-dot {
+      width: 28px; height: 28px; border-radius: 50%; cursor: pointer;
+      border: 3px solid transparent; transition: transform 0.12s;
+    }
+    .color-dot.active { border-color: #fff; transform: scale(1.15); }
+
+    .btn { padding: 10px 16px; border: none; border-radius: 10px; font-weight: 800; cursor: pointer; font-size: 14px; transition: transform 0.1s; }
+    .btn:hover { transform: translateY(-1px); filter: brightness(1.08); }
+    .btn-primary { width: 100%; padding: 13px; background: linear-gradient(135deg, #11998e, #38ef7d); color: #08151a; font-size: 16px; }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #1e1b4b; }
+    .btn-dark { background: #1e293b; color: #e2e8f0; border: 1px solid rgba(255,255,255,0.15); }
+
+    #hud { position: fixed; top: 14px; left: 14px; right: 14px; display: none; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10; }
+    .panel { background: rgba(15, 23, 42, 0.82); padding: 12px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.14); backdrop-filter: blur(8px); pointer-events: auto; display: flex; flex-direction: column; gap: 6px; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    #timer { font-size: 24px; font-weight: 900; color: #38ef7d; text-align: center; }
+    #role-badge { font-weight: 700; text-align: center; font-size: 13px; }
+    #coin-badge { font-size: 15px; font-weight: 900; color: #fbbf24; }
+
+    #crosshair { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 24px; font-weight: 300; color: rgba(255,255,255,0.85); pointer-events: none; display: none; z-index: 12; text-shadow: 0 0 4px #000; }
+    #fps-hint { position: fixed; top: 54%; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,0.75); padding: 5px 12px; border-radius: 8px; font-size: 12px; color: #cbd5e1; pointer-events: none; display: none; z-index: 12; }
+    #action-banner { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); padding: 10px 24px; border-radius: 999px; font-size: 14px; font-weight: 900; display: none; z-index: 14; box-shadow: 0 6px 24px rgba(0,0,0,0.45); }
+
+    #power-bar { position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%); display: none; gap: 8px; z-index: 14; }
+    .pwr-btn { background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(255,255,255,0.2); color: #fff; padding: 7px 10px; border-radius: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: center; min-width: 90px; backdrop-filter: blur(6px); }
+    .pwr-btn:hover { border-color: #fbbf24; transform: translateY(-2px); }
+    .pwr-key { font-size: 10px; color: #94a3b8; font-weight: 800; }
+    .pwr-name { font-size: 11px; font-weight: 800; margin: 2px 0; }
+    .pwr-cost { font-size: 11px; color: #fbbf24; font-weight: 800; }
+
+    #stamina-wrap { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); width: 260px; height: 10px; background: rgba(15,23,42,0.75); border-radius: 99px; overflow: hidden; border: 1px solid rgba(255,255,255,0.22); display: none; z-index: 10; }
+    #stamina-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #00d1ff, #38ef7d); }
+
+    #minimap-wrap { position: fixed; bottom: 16px; right: 16px; width: 200px; height: 200px; border-radius: 16px; overflow: hidden; display: none; z-index: 12; border: 2px solid rgba(255,255,255,0.28); background: rgba(15, 23, 42, 0.88); }
+    #minimap-label { position: absolute; top: 6px; left: 8px; font-size: 10px; font-weight: 800; color: rgba(255,255,255,0.85); pointer-events: none; text-shadow: 0 1px 3px #000; }
+
+    #log { position: fixed; bottom: 18px; left: 16px; width: 320px; display: flex; flex-direction: column; gap: 5px; pointer-events: none; z-index: 10; }
+    .log-item { background: rgba(15, 23, 42, 0.84); padding: 6px 11px; border-radius: 8px; font-size: 12px; border-left: 3px solid #38ef7d; }
+
+    #blind-overlay { position: fixed; inset: 0; background: radial-gradient(circle, #18090f, #05070c); z-index: 15; display: none; flex-direction: column; align-items: center; justify-content: center; font-size: 30px; font-weight: 900; color: #ff5e57; }
+    #shop-modal { position: fixed; inset: 0; background: rgba(5, 10, 20, 0.82); z-index: 25; display: none; align-items: center; justify-content: center; backdrop-filter: blur(6px); }
+    .shop-box { background: #141e30; border: 1px solid rgba(255,255,255,0.16); border-radius: 20px; padding: 24px; width: 440px; max-width: 94vw; }
+    .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
+    .shop-item { background: #0c1320; border: 1px solid #2e3f5e; border-radius: 12px; padding: 12px; text-align: center; cursor: pointer; }
+    .shop-item:hover { border-color: #fbbf24; }
+    .shop-item strong { display: block; font-size: 13px; margin-bottom: 4px; }
+    .shop-item span { font-size: 12px; color: #fbbf24; font-weight: 800; }
+
+    #name-guess-modal {
+      position: fixed; inset: 0; background: rgba(5, 10, 20, 0.72); z-index: 28;
+      display: none; align-items: center; justify-content: center; backdrop-filter: blur(4px);
+    }
+    .guess-box {
+      background: #141e30; border: 2px solid #ffd700; border-radius: 18px;
+      padding: 20px 22px; width: 380px; max-width: 92vw; text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.75);
+    }
+    .guess-box h3 { color: #ffd700; font-size: 18px; margin-bottom: 4px; }
+    .guess-box p { color: #cbd5e1; font-size: 12px; margin-bottom: 14px; }
+    #guess-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .guess-btn {
+      padding: 10px 8px; border-radius: 10px; border: 1px solid #334155;
+      background: #0c1320; color: #fff; font-weight: 800; font-size: 14px;
+      cursor: pointer; transition: 0.12s;
+    }
+    .guess-btn:hover { border-color: #ffd700; background: rgba(255, 215, 0, 0.16); transform: translateY(-1px); }
+
+    #announce-overlay {
+      position: fixed; inset: 0; display: none; flex-direction: column;
+      align-items: center; justify-content: center; z-index: 29; pointer-events: none;
+      text-align: center; padding: 20px;
+    }
+    .ann-card {
+      padding: 22px 36px; border-radius: 20px; max-width: 90vw;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.65); animation: annPop 0.35s ease-out;
+    }
+    .ann-sobe { background: linear-gradient(135deg, rgba(16,185,129,0.95), rgba(5,150,105,0.95)); border: 2px solid #fde047; color: #fff; }
+    .ann-explode { background: linear-gradient(135deg, rgba(220,38,38,0.96), rgba(153,27,27,0.96)); border: 3px solid #facc15; color: #fff; animation: annShake 0.45s ease-in-out; }
+    .ann-title { font-size: 32px; font-weight: 900; letter-spacing: 0.5px; text-shadow: 0 3px 10px rgba(0,0,0,0.45); }
+    .ann-sub { font-size: 16px; font-weight: 700; margin-top: 8px; color: #fef9c3; }
+    @keyframes annPop { from { transform: scale(0.75); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @keyframes annShake {
+      0%, 100% { transform: translateX(0) scale(1); }
+      20% { transform: translateX(-14px) scale(1.04); }
+      40% { transform: translateX(14px) scale(1.04); }
+      60% { transform: translateX(-10px); }
+      80% { transform: translateX(10px); }
+    }
+
+    #summary-modal, #tab-scoreboard {
+      position: fixed; inset: 0; background: rgba(5, 10, 20, 0.78); z-index: 27;
+      display: none; align-items: center; justify-content: center; backdrop-filter: blur(6px);
+    }
+    #tab-scoreboard { pointer-events: none; background: rgba(5, 10, 20, 0.55); }
+    .score-box {
+      background: #141e30; border: 1px solid rgba(255,255,255,0.18); border-radius: 20px;
+      padding: 22px 24px; width: 580px; max-width: 95vw; box-shadow: 0 24px 60px rgba(0,0,0,0.75);
+    }
+    .score-box h2 { color: #38ef7d; text-align: center; font-size: 24px; margin-bottom: 4px; }
+    .score-sub { text-align: center; font-size: 13px; color: #fbbf24; margin-bottom: 14px; font-weight: 700; }
+    .score-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px; }
+    .score-table th { text-align: left; padding: 8px 10px; color: #94a3b8; border-bottom: 1px solid #2e3f5e; font-size: 11px; text-transform: uppercase; }
+    .score-table td { padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .score-table tr:nth-child(even) { background: rgba(255,255,255,0.025); }
+    .badge-role { padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 800; }
+
+    #spectator-bar {
+      position: fixed; bottom: 108px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.92); border: 2px solid #38bdf8; color: #f8fafc;
+      padding: 9px 20px; border-radius: 14px; font-size: 13px; font-weight: 800;
+      display: none; z-index: 16; box-shadow: 0 8px 26px rgba(0,0,0,0.55); text-align: center;
+    }
+    #spectator-bar span { color: #38bdf8; }
+
+    .panel .row { flex-wrap: wrap; }
+    #minimap-wrap canvas { width: 100%; height: 100%; display: block; }
+    #conn-banner { position: fixed; top: 0; left: 0; right: 0; padding: 10px 14px; text-align: center; background: #b45309; color: #fff; font-weight: 800; font-size: 14px; z-index: 40; display: none; }
+    #conn-banner.fatal { background: #b91c1c; }
+    #help-modal { position: fixed; inset: 0; background: rgba(5, 10, 20, 0.82); z-index: 26; display: none; align-items: center; justify-content: center; backdrop-filter: blur(6px); }
+    .help-box { background: #141e30; border: 1px solid rgba(255,255,255,0.16); border-radius: 20px; padding: 22px 24px; width: 520px; max-width: 94vw; max-height: 90vh; overflow-y: auto; }
+    .help-box h2 { color: #38ef7d; font-size: 20px; margin-bottom: 10px; }
+    .help-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; color: #cbd5e1; }
+    .help-grid kbd { background: #0c1320; border: 1px solid #2e3f5e; border-radius: 6px; padding: 2px 7px; font-weight: 800; color: #fbbf24; font-size: 12px; white-space: nowrap; }
+    .help-sec { grid-column: 1 / -1; color: #94a3b8; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; margin-top: 8px; }
+
+    /* Dokunmatik arayüz */
+    #touch-ui { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 13; }
+    body.touch.in-game #touch-ui { display: block; }
+    #joy-zone { position: absolute; left: 18px; bottom: 76px; width: 140px; height: 140px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.25); pointer-events: auto; touch-action: none; }
+    #joy-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,0.35); }
+    #touch-btns { position: absolute; right: 14px; bottom: 76px; display: grid; grid-template-columns: repeat(3, 56px); gap: 10px; pointer-events: auto; }
+    #touch-btns button { width: 56px; height: 56px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3); background: rgba(15,23,42,0.75); color: #fff; font-size: 11px; font-weight: 800; touch-action: none; }
+    body.touch #minimap-wrap { width: 110px; height: 110px; bottom: auto; top: 96px; right: 10px; }
+    body.touch #log { bottom: auto; top: 96px; width: 190px; }
+    body.touch #crosshair { display: none !important; }
+    body.touch .pwr-btn { min-width: 54px; padding: 5px 6px; }
+    body.touch .pwr-key { display: none; }
+    body.touch #power-bar { bottom: 8px; gap: 5px; }
+    body.touch #stamina-wrap { bottom: 66px; }
+  </style>
+  <link rel="stylesheet" href="mobile.css?v=1" />
+</head>
+<body>
+  <div id="join-screen">
+    <div class="card">
+      <h1>3D SAKLAMBAÇ</h1>
+      <p>Karakterini ve kıyafetini seç, gerçekçi mahalleye katıl!</p>
+      <input id="name-input" type="text" placeholder="Oyuncu Adın" maxlength="14" />
+      <input id="room-input" type="text" placeholder="Oda Kodu (örn: 1001)" value="1001" maxlength="8" />
+
+      <div class="sec-label">Karakter</div>
+      <div class="opt-row">
+        <button id="g-male" class="opt-btn active" onclick="selectGender('male')">👨 Erkek</button>
+        <button id="g-female" class="opt-btn" onclick="selectGender('female')">👩 Kız</button>
+      </div>
+
+      <div class="sec-label">Kıyafet Stili</div>
+      <div class="opt-grid">
+        <button id="o-street" class="opt-btn active" onclick="selectOutfit('street')">👕 Günlük</button>
+        <button id="o-tactical" class="opt-btn" onclick="selectOutfit('tactical')">🦺 Taktik</button>
+        <button id="o-formal" class="opt-btn" onclick="selectOutfit('formal')">👔 Şık / Takım</button>
+        <button id="o-sport" class="opt-btn" onclick="selectOutfit('sport')">🏃 Spor</button>
+      </div>
+
+      <div class="sec-label">Kıyafet Rengi</div>
+      <div class="color-row">
+        <div class="color-dot active" style="background:#2563eb;" onclick="selectColor(0x2563eb, this)"></div>
+        <div class="color-dot" style="background:#dc2626;" onclick="selectColor(0xdc2626, this)"></div>
+        <div class="color-dot" style="background:#16a34a;" onclick="selectColor(0x16a34a, this)"></div>
+        <div class="color-dot" style="background:#9333ea;" onclick="selectColor(0x9333ea, this)"></div>
+        <div class="color-dot" style="background:#ea580c;" onclick="selectColor(0xea580c, this)"></div>
+        <div class="color-dot" style="background:#1e293b;" onclick="selectColor(0x1e293b, this)"></div>
+      </div>
+
+      <button id="join-btn" class="btn btn-primary">OYUNA KATIL</button>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="panel">
+      <div class="row"><span>Oda: <strong id="room-label">-</strong></span><span>| Oyuncu: <strong id="count-label">0</strong></span></div>
+      <div class="row">
+        <button id="start-btn" class="btn btn-primary" style="padding:7px 14px; font-size:13px; width:auto;">Oyunu Başlat</button>
+        <button id="night-btn" class="btn btn-dark" style="padding:7px 12px; font-size:12px;">🌙 Gece Modu</button>
+        <button id="cam-btn" class="btn btn-dark" style="padding:7px 12px; font-size:12px;">👁️ [V] Yukarıdan</button>
+        <button id="add-bot-btn" class="btn btn-dark" style="padding:7px 11px; font-size:12px; border-color:#38ef7d;">+ 🤖 Bot Ekle</button>
+        <button id="clear-bot-btn" class="btn btn-dark" style="padding:7px 10px; font-size:12px; color:#fca5a5;">🗑️ Botları Sil</button>
+      </div>
+    </div>
+    <div class="panel"><div id="timer">LOBİ</div><div id="role-badge">Bekleniyor...</div></div>
+    <div class="panel" style="align-items: flex-end;">
+      <div id="coin-badge">🪙 500 Altın</div>
+      <div class="row"><button id="sound-btn" class="btn btn-dark" style="padding:6px 10px; font-size:12px;">🔊 Ses</button><button id="quality-btn" class="btn btn-dark" style="padding:6px 10px; font-size:12px;">⚙️ Kalite: Yüksek</button><button id="help-btn" class="btn btn-dark" style="padding:6px 10px; font-size:12px;" aria-label="Yardım">❓</button><button id="shop-open-btn" class="btn btn-gold" style="padding:6px 14px; font-size:12px;">🛒 Mağaza / VIP</button></div>
+    </div>
+  </div>
+
+  <div id="crosshair">+</div>
+  <div id="fps-hint">Etrafa bakmak için ekrana tıkla (Çıkmak: ESC | Kamera: V)</div>
+  <div id="action-banner"></div>
+
+  <div id="power-bar">
+    <button class="pwr-btn" onclick="usePower('invis')"><span class="pwr-key">[1]</span><span class="pwr-name">👻 Görünmezlik</span><span class="pwr-cost">60 🪙</span></button>
+    <button class="pwr-btn" onclick="usePower('decoy')"><span class="pwr-key">[2]</span><span class="pwr-name">🎭 Sahte Dublör</span><span class="pwr-cost">40 🪙</span></button>
+    <button class="pwr-btn" onclick="usePower('slow')"><span class="pwr-key">[3 / Sağ Tık]</span><span class="pwr-name">❄️ Buz Silahı</span><span class="pwr-cost">30 🪙</span></button>
+    <button class="pwr-btn" onclick="usePower('smoke')"><span class="pwr-key">[4]</span><span class="pwr-name">💨 Sis Bombası</span><span class="pwr-cost">25 🪙</span></button>
+    <button class="pwr-btn" onclick="usePower('ufo')" style="border-color:#00f5d4;"><span class="pwr-key">[5]</span><span class="pwr-name">🛸 UFO (Ebe)</span><span class="pwr-cost">120 🪙</span></button>
+  </div>
+
+  <div id="shop-modal">
+    <div class="shop-box">
+      <div class="row" style="justify-content: space-between;">
+        <h2 style="color:#fbbf24;">🛒 VIP MAĞAZA</h2>
+        <button id="shop-close-btn" class="btn btn-dark" style="padding:5px 10px;">✕</button>
+      </div>
+      <div class="shop-grid">
+        <div class="shop-item" onclick="buyCosmetic('skin_mask')"><strong>🥷 Taktik Maske</strong><span>150 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('skin_crown')"><strong>👑 Altın Taç</strong><span>250 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('skin_neon')"><strong>⚡ Neon Zırh</strong><span>300 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('trail_fire')"><strong>🔥 Ateş İzi</strong><span>180 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('trail_star')"><strong>✨ Yıldız İzi</strong><span>200 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('fin_lightning')"><strong>⛈️ Yıldırım Sobe</strong><span>220 🪙</span></div>
+        <div class="shop-item" onclick="buyCosmetic('fin_confetti')"><strong>🎉 Konfeti Sobe</strong><span>180 🪙</span></div>
+        <div class="shop-item" id="dev-coins-item" style="border-color:#38ef7d; display:none;" onclick="addVipCoins()"><strong>💎 +1000 VIP Altın</strong><span style="color:#38ef7d;">TEST (?dev=1)</span></div>
+      </div>
+      <p style="font-size:12px; color:#94a3b8; text-align:center;">Satın aldığın kostüm, iz ve sobe efektleri anında aktif olur!</p>
+    </div>
+  </div>
+
+  <div id="blind-overlay">
+    <div>SEN EBESİN!</div>
+    <div id="blind-timer" style="font-size: 64px; margin-top: 10px; color: #fff;">30</div>
+    <div style="font-size: 16px; color: #94a3b8; margin-top: 8px;">Diğerleri mahalleye dağılıyor...</div>
+    <div style="font-size: 13px; color: #fbbf24; margin-top: 12px;">⚠️ Sayma bitmeden hareket etme! (+5 sn ceza)</div>
+  </div>
+
+  
+  <div id="name-guess-modal">
+    <div class="guess-box">
+      <h3>👀 KİMİ GÖRDÜN?</h3>
+      <p>Gördüğün kişinin adını seç ve Sobe noktasına koş!<br><span style="color:#f87171;">Yanlış isim söylersen Çanak Çömlek Patlar!</span></p>
+      <div id="guess-list"></div>
+      <button class="btn btn-dark" style="width:100%; padding:8px;" onclick="closeNameGuessModal()">İptal [ESC]</button>
+    </div>
+  </div>
+
+  <div id="announce-overlay">
+    <div id="ann-card" class="ann-card ann-sobe">
+      <div id="ann-title" class="ann-title"></div>
+      <div id="ann-sub" class="ann-sub"></div>
+    </div>
+  </div>
+
+  
+  <div id="spectator-bar"></div>
+
+  <div id="summary-modal">
+    <div class="score-box">
+      <h2 id="sum-winner">TUR BİTTİ</h2>
+      <div id="sum-meta" class="score-sub"></div>
+      <table class="score-table">
+        <thead>
+          <tr><th>Oyuncu</th><th>Durum</th><th>Sobe</th><th>Kurtulma</th><th>Çanak</th><th>Altın</th></tr>
+        </thead>
+        <tbody id="sum-tbody"></tbody>
+      </table>
+      <div class="row" style="justify-content: center; gap: 12px;">
+        <button class="btn btn-primary" style="width:auto; padding:10px 22px;" onclick="closeSummaryAndStart()">🔄 Yeni Tur Başlat</button>
+        <button class="btn btn-dark" style="padding:10px 18px;" onclick="closeRoundSummary()">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-scoreboard">
+    <div class="score-box">
+      <h2 style="font-size:19px;">📊 CANLI SKOR TABLOSU</h2>
+      <div class="score-sub" style="color:#94a3b8; font-weight:600;">[C / Ctrl] Eğil • [Tab] Skor • [V] Kamera</div>
+      <table class="score-table">
+        <thead>
+          <tr><th>Oyuncu</th><th>Rol</th><th>Toplam Sobe</th><th>Kurtulma</th><th>Altın</th></tr>
+        </thead>
+        <tbody id="tab-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+
+  <div id="help-modal">
+    <div class="help-box">
+      <div class="row" style="justify-content: space-between;">
+        <h2>❓ Nasıl Oynanır?</h2>
+        <button id="help-close-btn" class="btn btn-dark" style="padding:5px 10px;">✕</button>
+      </div>
+      <div class="touch-help">
+        <b>📱 Mobil kontroller</b>
+        <ul>
+          <li><b>Sol joystick:</b> yürü</li>
+          <li><b>Zıpla / Koş (basılı tut) / Eğil:</b> sağdaki düğmeler</li>
+          <li><b>Araç:</b> arabanın yanında bin / in (80 🪙)</li>
+          <li><b>Skor:</b> basılı tutarken skor tablosu</li>
+          <li><b>Güçler:</b> ekranın altındaki çubuk</li>
+          <li><b>Ebe:</b> görünen oyuncuya dokun ya da SEÇ düğmesine bas; 1. şahısta + işaretini hedefe getirip SEÇ</li>
+          <li><b>1. şahıs:</b> ekranı sürükleyerek etrafa bak</li>
+          <li><b>Ebelenince:</b> ◀ İZLE / SEÇ ile oyuncu değiştir, HAYALET ile serbest kamera</li>
+        </ul>
+      </div>
+      <div class="help-grid">
+        <div class="help-sec">Hareket</div>
+        <kbd>W A S D / Oklar</kbd><span>Yürü</span>
+        <kbd>Shift</kbd><span>Koş (stamina harcar)</span>
+        <kbd>C / Ctrl</kbd><span>Eğil (daha gizli, yavaş)</span>
+        <kbd>Boşluk</kbd><span>Zıpla</span>
+        <kbd>V</kbd><span>Kamera: Yukarıdan / 1. şahıs</span>
+        <kbd>Tab</kbd><span>Skor tablosu (basılı tut)</span>
+        <kbd>G</kbd><span>Araca bin / in (80 🪙) — <kbd>H</kbd> korna</span>
+        <div class="help-sec">Saklanan olarak</div>
+        <kbd>1</kbd><span>Görünmezlik</span>
+        <kbd>2</kbd><span>Sahte dublör</span>
+        <kbd>3 / F / Sağ tık</kbd><span>Buz silahı</span>
+        <kbd>4</kbd><span>Sis bombası</span>
+        <kbd>5</kbd><span>UFO (ebe)</span>
+        <span style="grid-column: 1 / -1;">Görülürsen merkezdeki <b>Sobe</b> noktasına ebeden önce koş!</span>
+        <div class="help-sec">Ebe olarak</div>
+        <kbd>E / Sol tık</kbd><span>Gördüğün kişiyi seç, sonra ismini söyle (1–9 ile de seçilir)</span>
+        <span style="grid-column: 1 / -1;">Sayma bitmeden hareket etme (+5 sn ceza). Yanlış isim = Çanak Çömlek patlar!</span>
+        <div class="help-sec">Ebelenince (seyirci)</div>
+        <kbd>Q / E</kbd><span>Önceki / sonraki oyuncuyu izle</span>
+        <kbd>R</kbd><span>Serbest hayalet kamerası</span>
+        <div class="help-sec">Genel</div>
+        <kbd>M</kbd><span>Sesi aç / kapat</span>
+        <kbd>Esc</kbd><span>Pencereyi kapat / fareyi bırak</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="touch-ui">
+    <div id="joy-zone"><div id="joy-knob"></div></div>
+    <div id="touch-btns">
+      <button data-key="Space">Zıpla</button>
+      <button data-key="ShiftLeft">Koş</button>
+      <button data-key="KeyC">Eğil</button>
+      <button data-key="KeyG">Araç</button>
+      <button data-key="KeyE">Seç</button>
+      <button data-key="KeyV">Kamera</button>
+      <button data-key="Tab">Skor</button>
+      <button data-key="KeyQ" class="spec-only">◀ İzle</button>
+      <button data-key="KeyR" class="spec-only">Hayalet</button>
+    </div>
+  </div>
+
+  <noscript><p style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;z-index:50;">Bu oyunun çalışması için JavaScript gereklidir.</p></noscript>
+
+  <div id="stamina-wrap"><div id="stamina-bar"></div></div>
+  <div id="minimap-wrap"><canvas id="minimap" width="200" height="200"></canvas><div id="minimap-label">CANLI HARİTA</div></div>
+  <div id="log"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js" integrity="sha384-brr1wFCScwAi+SbB5QEzZ6kd5yjKCrFmRuUqxbw0XQSElYZz7XPg9+lVO8jdV0yX" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" integrity="sha384-fljlqkjWlmSFjkESkQvm77heIZpoWmXEOzlCA7kOpGUH+95Zk0yGfQieWM2q136E" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" integrity="sha384-TNRcLasZnnfIJJskDY5XlrfmsKTjBSy98MtyLuX+3rQWRbpSQvtFIdikNpcOh3SN" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js" integrity="sha384-48sEMz1pIoO9ktrDus6dw7q9KVj242/vYNeNwDA4Lom38S7Sutog0tJLSqRBBZa6" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js" integrity="sha384-uODMim89BXiZh5nBix93duPujeInVvBbLHhqzNTebL4d10Kwpv21B1jYO9M3uOji" crossorigin="anonymous"></script>
+  <script src="config.js?v=3.1"></script>
+  <script src="mobile-boot.js?v=2"></script>
+  <script src="audio.js?v=3.1"></script>
+  <script src="scene.js?v=3.1"></script>
+  <script src="world.js?v=3.1"></script>
+  <script src="player.js?v=3.1"></script>
+  <script src="client.js?v=3.1"></script>
+  <script src="touch.js?v=3.1"></script>
+  <script src="mobile.js?v=3"></script>
+  <script src="main.js?v=3.1"></script>
+</body>
+</html>

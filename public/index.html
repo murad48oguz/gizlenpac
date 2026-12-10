@@ -2,7 +2,11 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
   <title>3D Saklambaç — Gerçekçi Mahalle</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
@@ -171,41 +175,81 @@
     body.touch .pwr-key { display: none; }
     body.touch #power-bar { bottom: 8px; gap: 5px; }
     body.touch #stamina-wrap { bottom: 66px; }
+
+    .card.card-wide { width: 760px; max-width: 95vw; padding: 22px 24px; }
+    .join-layout { display: grid; grid-template-columns: 270px 1fr; gap: 22px; align-items: center; text-align: left; }
+    #avatar-preview-wrap {
+      position: relative; width: 100%; height: 325px; border-radius: 18px;
+      background: radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.22), rgba(12, 19, 32, 0.94) 72%);
+      border: 1px solid rgba(255,255,255,0.16); overflow: hidden; cursor: grab; touch-action: none;
+    }
+    #avatar-preview-wrap:active { cursor: grabbing; }
+    #avatar-preview-canvas { width: 100%; height: 100%; display: block; }
+    #pv-gender-badge {
+      position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+      font-size: 12px; font-weight: 900; letter-spacing: 0.6px; color: #38bdf8;
+      background: rgba(15,23,42,0.78); padding: 4px 12px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.16); white-space: nowrap; pointer-events: none;
+    }
+    .pv-hint {
+      position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+      font-size: 11px; color: #94a3b8; white-space: nowrap; pointer-events: none;
+      background: rgba(15,23,42,0.65); padding: 3px 10px; border-radius: 999px;
+    }
+    @media (max-width: 720px) {
+      .card.card-wide { width: 420px; padding: 16px; }
+      .join-layout { grid-template-columns: 1fr; gap: 12px; }
+      #avatar-preview-wrap { height: 195px; }
+    }
   </style>
+  <link rel="stylesheet" href="mobile.css?v=5.2" />
 </head>
 <body>
   <div id="join-screen">
-    <div class="card">
-      <h1>3D SAKLAMBAÇ</h1>
-      <p>Karakterini ve kıyafetini seç, gerçekçi mahalleye katıl!</p>
-      <input id="name-input" type="text" placeholder="Oyuncu Adın" maxlength="14" />
-      <input id="room-input" type="text" placeholder="Oda Kodu (örn: 1001)" value="1001" maxlength="8" />
+    <div class="card card-wide">
+      <h1 style="text-align:center;">3D SAKLAMBAÇ</h1>
+      <p style="text-align:center;">Kız veya erkek 3D avatarını ve kıyafetini seç, mahalleye katıl!</p>
+      <div class="join-layout">
+        <div id="avatar-preview-wrap">
+          <div id="pv-gender-badge">👨 ERKEK AVATAR</div>
+          <canvas id="avatar-preview-canvas"></canvas>
+          <div class="pv-hint">↔️ 360° döndürmek için sürükle</div>
+        </div>
+        <div>
+          <input id="name-input" type="text" placeholder="Oyuncu Adın" maxlength="14" />
+          <input id="room-input" type="text" placeholder="Oda Kodu (örn: 1001)" value="1001" maxlength="8" />
 
-      <div class="sec-label">Karakter</div>
-      <div class="opt-row">
-        <button id="g-male" class="opt-btn active" onclick="selectGender('male')">👨 Erkek</button>
-        <button id="g-female" class="opt-btn" onclick="selectGender('female')">👩 Kız</button>
+          <div class="sec-label">Karakter (3D Avatar)</div>
+          <div class="opt-row">
+            <button id="g-male" class="opt-btn active" onclick="selectGender('male')">👨 Erkek</button>
+            <button id="g-female" class="opt-btn" onclick="selectGender('female')">👩 Kız</button>
+            <button id="g-walter" class="opt-btn" onclick="selectGender('walter')">🧪 Walter</button>
+            <button id="g-remy" class="opt-btn" onclick="selectGender('remy')">🧑 Remy</button>
+          </div>
+
+          <div class="sec-label">Kıyafet Stili</div>
+          <div class="opt-grid">
+            <button id="o-street" class="opt-btn active" onclick="selectOutfit('street')">👕 Günlük</button>
+            <button id="o-tactical" class="opt-btn" onclick="selectOutfit('tactical')">🦺 Taktik</button>
+            <button id="o-formal" class="opt-btn" onclick="selectOutfit('formal')">👔 Şık / Takım</button>
+            <button id="o-sport" class="opt-btn" onclick="selectOutfit('sport')">🏃 Spor</button>
+          </div>
+
+          <div class="sec-label">Kıyafet Rengi</div>
+          <div class="color-row">
+            <div class="color-dot active" style="background:#2563eb;" onclick="selectColor(0x2563eb, this)"></div>
+            <div class="color-dot" style="background:#dc2626;" onclick="selectColor(0xdc2626, this)"></div>
+            <div class="color-dot" style="background:#16a34a;" onclick="selectColor(0x16a34a, this)"></div>
+            <div class="color-dot" style="background:#9333ea;" onclick="selectColor(0x9333ea, this)"></div>
+            <div class="color-dot" style="background:#ec4899;" onclick="selectColor(0xec4899, this)"></div>
+            <div class="color-dot" style="background:#ea580c;" onclick="selectColor(0xea580c, this)"></div>
+            <div class="color-dot" style="background:#eab308;" onclick="selectColor(0xeab308, this)"></div>
+            <div class="color-dot" style="background:#1e293b;" onclick="selectColor(0x1e293b, this)"></div>
+          </div>
+
+          <button id="join-btn" class="btn btn-primary">OYUNA KATIL</button>
+        </div>
       </div>
-
-      <div class="sec-label">Kıyafet Stili</div>
-      <div class="opt-grid">
-        <button id="o-street" class="opt-btn active" onclick="selectOutfit('street')">👕 Günlük</button>
-        <button id="o-tactical" class="opt-btn" onclick="selectOutfit('tactical')">🦺 Taktik</button>
-        <button id="o-formal" class="opt-btn" onclick="selectOutfit('formal')">👔 Şık / Takım</button>
-        <button id="o-sport" class="opt-btn" onclick="selectOutfit('sport')">🏃 Spor</button>
-      </div>
-
-      <div class="sec-label">Kıyafet Rengi</div>
-      <div class="color-row">
-        <div class="color-dot active" style="background:#2563eb;" onclick="selectColor(0x2563eb, this)"></div>
-        <div class="color-dot" style="background:#dc2626;" onclick="selectColor(0xdc2626, this)"></div>
-        <div class="color-dot" style="background:#16a34a;" onclick="selectColor(0x16a34a, this)"></div>
-        <div class="color-dot" style="background:#9333ea;" onclick="selectColor(0x9333ea, this)"></div>
-        <div class="color-dot" style="background:#ea580c;" onclick="selectColor(0xea580c, this)"></div>
-        <div class="color-dot" style="background:#1e293b;" onclick="selectColor(0x1e293b, this)"></div>
-      </div>
-
-      <button id="join-btn" class="btn btn-primary">OYUNA KATIL</button>
     </div>
   </div>
 
@@ -232,6 +276,8 @@
   <div id="action-banner"></div>
 
   <div id="power-bar">
+    <button class="pwr-btn" onclick="throwStone()" style="border-color:#f59e0b;"><span class="pwr-key">[Q / Sağ Tık]</span><span class="pwr-name">🪨 Taş At (Ebe)</span><span class="pwr-cost" id="btn-throw-cd" style="color:#38ef7d;">HAZIR</span></button>
+    <button class="pwr-btn" onclick="placeTrap()" style="border-color:#ef4444;"><span class="pwr-key">[T]</span><span class="pwr-name">🪤 Pusu Kur</span><span class="pwr-cost" id="btn-trap-cd" style="color:#38ef7d;">HAZIR</span></button>
     <button class="pwr-btn" onclick="usePower('invis')"><span class="pwr-key">[1]</span><span class="pwr-name">👻 Görünmezlik</span><span class="pwr-cost">60 🪙</span></button>
     <button class="pwr-btn" onclick="usePower('decoy')"><span class="pwr-key">[2]</span><span class="pwr-name">🎭 Sahte Dublör</span><span class="pwr-cost">40 🪙</span></button>
     <button class="pwr-btn" onclick="usePower('slow')"><span class="pwr-key">[3 / Sağ Tık]</span><span class="pwr-name">❄️ Buz Silahı</span><span class="pwr-cost">30 🪙</span></button>
@@ -323,6 +369,19 @@
         <h2>❓ Nasıl Oynanır?</h2>
         <button id="help-close-btn" class="btn btn-dark" style="padding:5px 10px;">✕</button>
       </div>
+      <div class="touch-help">
+        <b>📱 Mobil kontroller</b>
+        <ul>
+          <li><b>Sol joystick:</b> yürü</li>
+          <li><b>Zıpla / Koş (basılı tut) / Eğil:</b> sağdaki düğmeler</li>
+          <li><b>Araç:</b> arabanın yanında bin / in (80 🪙)</li>
+          <li><b>Skor:</b> basılı tutarken skor tablosu</li>
+          <li><b>Güçler:</b> ekranın altındaki çubuk</li>
+          <li><b>Ebe:</b> görünen oyuncuya dokun ya da SEÇ düğmesine bas; 1. şahısta + işaretini hedefe getirip SEÇ</li>
+          <li><b>1. şahıs:</b> ekranı sürükleyerek etrafa bak</li>
+          <li><b>Ebelenince:</b> ◀ İZLE / SEÇ ile oyuncu değiştir, HAYALET ile serbest kamera</li>
+        </ul>
+      </div>
       <div class="help-grid">
         <div class="help-sec">Hareket</div>
         <kbd>W A S D / Oklar</kbd><span>Yürü</span>
@@ -355,12 +414,37 @@
   <div id="touch-ui">
     <div id="joy-zone"><div id="joy-knob"></div></div>
     <div id="touch-btns">
+      <div class="tb-row">
+        <button id="m-btn-spot" class="tb-spot" data-key="KeyE">👀 SEÇ</button>
+        <button id="m-btn-car" class="tb-car" data-key="KeyG">🚗 Bin</button>
+        <button id="m-btn-horn" class="tb-horn" data-key="KeyH">📢</button>
+      </div>
+      <div class="tb-row">
+        <button id="m-btn-throw" class="tb-throw" data-key="KeyX">🪨 At</button>
+        <button id="m-btn-trap" class="tb-trap" data-key="KeyT">🪤 Pusu</button>
+        <button id="m-btn-powers" class="tb-powers" type="button">🎒 Güçler</button>
+      </div>
+      <div class="tb-row">
+        <button id="m-btn-crouch" class="tb-crouch" data-key="KeyC">🦆 Eğil</button>
+        <button id="m-btn-jump" class="tb-jump" data-key="Space">⬆️ Zıpla</button>
+        <button class="spec-only" data-key="KeyQ">◀ İzle</button>
+        <button class="spec-only" data-key="KeyE">İzle ▶</button>
+        <button class="spec-only" data-key="KeyR">👻 Hayalet</button>
+      </div>
+    </div>
+  </div>
+    <div id="touch-btns">
       <button data-key="Space">Zıpla</button>
       <button data-key="ShiftLeft">Koş</button>
       <button data-key="KeyC">Eğil</button>
       <button data-key="KeyG">Araç</button>
+      <button data-key="KeyX">🪨 At</button>
+      <button data-key="KeyT">🪤 Pusu</button>
       <button data-key="KeyE">Seç</button>
       <button data-key="KeyV">Kamera</button>
+      <button data-key="Tab">Skor</button>
+      <button data-key="KeyQ" class="spec-only">◀ İzle</button>
+      <button data-key="KeyR" class="spec-only">Hayalet</button>
     </div>
   </div>
 
@@ -374,15 +458,18 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js" integrity="sha384-brr1wFCScwAi+SbB5QEzZ6kd5yjKCrFmRuUqxbw0XQSElYZz7XPg9+lVO8jdV0yX" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" integrity="sha384-fljlqkjWlmSFjkESkQvm77heIZpoWmXEOzlCA7kOpGUH+95Zk0yGfQieWM2q136E" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" integrity="sha384-TNRcLasZnnfIJJskDY5XlrfmsKTjBSy98MtyLuX+3rQWRbpSQvtFIdikNpcOh3SN" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js" integrity="sha384-48sEMz1pIoO9ktrDus6dw7q9KVj242/vYNeNwDA4Lom38S7Sutog0tJLSqRBBZa6" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js" integrity="sha384-uODMim89BXiZh5nBix93duPujeInVvBbLHhqzNTebL4d10Kwpv21B1jYO9M3uOji" crossorigin="anonymous"></script>
-  <script src="config.js?v=3.1"></script>
-  <script src="audio.js?v=3.1"></script>
-  <script src="scene.js?v=3.1"></script>
-  <script src="world.js?v=3.1"></script>
-  <script src="player.js?v=3.1"></script>
-  <script src="client.js?v=3.1"></script>
-  <script src="touch.js?v=3.1"></script>
-  <script src="main.js?v=3.1"></script>
+  <script src="config.js?v=5.0"></script>
+  <script src="mobile-boot.js?v=3"></script>
+  <script src="audio.js?v=5.0"></script>
+  <script src="scene.js?v=5.0"></script>
+  <script src="world.js?v=5.0"></script>
+  <script src="player.js?v=5.0"></script>
+  <script src="client.js?v=5.0"></script>
+  <script src="touch.js?v=5.2"></script>
+  <script src="mobile.js?v=5.2"></script>
+  <script src="main.js?v=5.0"></script>
 </body>
 </html>

@@ -68,5 +68,9 @@ function playFxSound(fx) {
   if (fx === 'ufo') { playTone(280, 'sine', 0.2, 0.14); setTimeout(() => playTone(440, 'sine', 0.25, 0.14), 120); setTimeout(() => playTone(660, 'sine', 0.3, 0.12), 260); }
   if (fx === 'start_seek') { playTone(523, 'triangle', 0.14, 0.16); setTimeout(() => playTone(659, 'triangle', 0.14, 0.16), 130); setTimeout(() => playTone(784, 'triangle', 0.28, 0.18), 260); }
   if (fx === 'canak_comlek') { playTone(95, 'sawtooth', 0.55, 0.24); setTimeout(() => playTone(160, 'square', 0.3, 0.18), 90); setTimeout(() => playTone(75, 'sawtooth', 0.45, 0.22), 200); }
+  if (fx === 'throw_stone') { playTone(460, 'triangle', 0.09, 0.12); setTimeout(() => playTone(260, 'sine', 0.11, 0.09), 45); }
+  if (fx === 'knockdown') { playTone(120, 'sawtooth', 0.26, 0.2); setTimeout(() => playTone(85, 'triangle', 0.3, 0.18), 70); setTimeout(() => playTone(520, 'sine', 0.15, 0.09), 140); }
+  if (fx === 'trap_place') { playTone(320, 'square', 0.08, 0.1); setTimeout(() => playTone(480, 'square', 0.09, 0.09), 65); }
+  if (fx === 'trap_snap') { playTone(180, 'sawtooth', 0.22, 0.22); setTimeout(() => playTone(680, 'square', 0.14, 0.14), 60); setTimeout(() => playTone(520, 'square', 0.16, 0.14), 140); }
 }
 

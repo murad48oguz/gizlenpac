@@ -1,9 +1,15 @@
 let lastTime = performance.now(), lastNetSend = 0, lastTrail = 0;
-let anySpotted = false;
+let anySpotted = false, localKnockBlend = 0;
 
 function updateActionBanner() {
   const banner = document.getElementById('action-banner');
-  if (myState.spotted) {
+  if (myState.knocked) {
+    banner.style.display = 'block'; banner.style.background = '#dc2626'; banner.style.color = '#fff';
+    banner.textContent = '💫 VURULDUN / PUSUYA DÜŞTÜN! YERDESİN! (' + (myState.knockedLeft || 1) + ' sn)';
+  } else if (isFrozen()) {
+    banner.style.display = 'block'; banner.style.background = '#0ea5e9'; banner.style.color = '#fff';
+    banner.textContent = '🧊 İSİM TAHMİNİ! ' + Math.ceil((frozenUntil - performance.now()) / 1000) + ' sn DURUYORSUN...';
+  } else if (myState.spotted) {
     banner.style.display = 'block'; banner.style.background = '#ff3f34'; banner.style.color = '#fff';
     banner.textContent = '⚠️ GÖRÜLDÜN! MERKEZDEKİ SOBE NOKTASINA EBEDEN ÖNCE KOŞ!';
   } else if (myState.car) {
@@ -32,7 +38,7 @@ function updateActionBanner() {
     banner.textContent = '❄️ BUZ SİLAHIYLA VURULDUN! YAVAŞLADIN!';
   } else if (hidingTooCloseToSobe) {
     banner.style.display = 'block'; banner.style.background = '#ef4444'; banner.style.color = '#fff';
-    banner.textContent = '🚫 SAKLANMA AŞAMASINDA SOBE NOKTASINA 12m YAKLAŞAMAZSIN!';
+    banner.textContent = '🚫 SAKLANMA AŞAMASINDA SOBE NOKTASINA 10.5m YAKLAŞAMAZSIN!';
   } else if (myState.crouched && !myState.hidden) {
     banner.style.display = 'block'; banner.style.background = 'rgba(30,41,59,0.92)'; banner.style.color = '#e2e8f0';
     banner.textContent = '🦆 EĞİLDİN (Daha Gizli) — [C / Ctrl] Kalk';
@@ -83,8 +89,9 @@ function updateCamera(dt, now, isMovingLocally, specTarget) {
       camZ + Math.cos(myState.rotY) * 14
     );
   } else if (isFirstPerson) {
-    const bob = isMovingLocally ? Math.sin(now * 0.015) * (myState.crouched ? 0.035 : 0.07) : 0;
-    const eyeH = 1.84 - localCrouchBlend * 0.66;
+    const bob = (isMovingLocally && !myState.knocked) ? Math.sin(now * 0.015) * (myState.crouched ? 0.035 : 0.07) : 0;
+    const standH = 1.84 - localCrouchBlend * 0.66;
+    const eyeH = standH * (1 - localKnockBlend) + 0.42 * localKnockBlend;
     camera.position.set(myState.x, eyeH + jumpHeight + bob, myState.z);
     camera.lookAt(
       myState.x + Math.sin(fpsYaw) * Math.cos(fpsPitch) * 10,
@@ -125,7 +132,8 @@ function animate(now) {
 
   let isMovingLocally = false;
   const isSpectateFollow = (gameState === 'seeking' && myState.role === 'caught' && spectateMode === 'follow');
-  const canMove = myId && !(gameState === 'hiding' && myState.role === 'seeker') && !isSpectateFollow;
+  localKnockBlend += ((myState.knocked ? 1 : 0) - localKnockBlend) * Math.min(1, 10 * dt);
+  const canMove = myId && !(gameState === 'hiding' && myState.role === 'seeker') && !isSpectateFollow && !isFrozen() && !myState.knocked;
 
   // Yakındaki park edilmiş arabayı kontrol et
   nearCar = null;
@@ -138,7 +146,7 @@ function animate(now) {
   }
 
   if (canMove && myState.car) {
-    const accel = (keys['KeyW'] || keys['ArrowUp']) ? 26 : ((keys['KeyS'] || keys['ArrowDown']) ? -18 : 0);
+    const accel = (keys['KeyW'] || keys['ArrowUp'] || touchAxis.y < -0.3) ? 26 : ((keys['KeyS'] || keys['ArrowDown'] || touchAxis.y > 0.3) ? -18 : 0);
     if (accel !== 0) carSpeed += accel * dt;
     else carSpeed *= Math.pow(0.08, dt);
     carSpeed = Math.max(-10, Math.min(24, carSpeed));
@@ -146,16 +154,16 @@ function animate(now) {
     if (Math.abs(carSpeed) > 0.4) {
       isMovingLocally = true;
       const steerDir = carSpeed >= 0 ? 1 : -1;
-      if (keys['KeyA'] || keys['ArrowLeft']) myState.rotY += 2.4 * dt * steerDir;
-      if (keys['KeyD'] || keys['ArrowRight']) myState.rotY -= 2.4 * dt * steerDir;
+      if (keys['KeyA'] || keys['ArrowLeft'] || touchAxis.x < -0.3) myState.rotY += 2.4 * dt * steerDir;
+      if (keys['KeyD'] || keys['ArrowRight'] || touchAxis.x > 0.3) myState.rotY -= 2.4 * dt * steerDir;
       if (isFirstPerson) fpsYaw = myState.rotY;
 
       const nx = myState.x + Math.sin(myState.rotY) * carSpeed * dt;
       const nz = myState.z + Math.cos(myState.rotY) * carSpeed * dt;
       const res = resolveCollisions(nx, nz, 1.35);
       if (Math.hypot(res.x - nx, res.z - nz) > 0.15) carSpeed *= 0.35;
-      myState.x = Math.max(-97, Math.min(97, res.x));
-      myState.z = Math.max(-97, Math.min(97, res.z));
+      myState.x = Math.max(-55.5, Math.min(55.5, res.x));
+      myState.z = Math.max(-55.5, Math.min(55.5, res.z));
     }
     myState.hidden = false;
     if (ws && ws.readyState === WebSocket.OPEN && now - lastNetSend > 50) {
@@ -170,6 +178,8 @@ function animate(now) {
       if (keys['KeyS'] || keys['ArrowDown']) fwd -= 1;
       if (keys['KeyA'] || keys['ArrowLeft']) strafe += 1;
       if (keys['KeyD'] || keys['ArrowRight']) strafe -= 1;
+      fwd -= touchAxis.y; strafe -= touchAxis.x;   // joystick: yukarı = ileri, sağ = sağa kay
+      fwd = Math.max(-1, Math.min(1, fwd)); strafe = Math.max(-1, Math.min(1, strafe));
       dx = Math.sin(fpsYaw) * fwd + Math.cos(fpsYaw) * strafe;
       dz = Math.cos(fpsYaw) * fwd - Math.sin(fpsYaw) * strafe;
       myState.rotY = fpsYaw;
@@ -178,6 +188,7 @@ function animate(now) {
       if (keys['KeyS'] || keys['ArrowDown']) dz += 1;
       if (keys['KeyA'] || keys['ArrowLeft']) dx -= 1;
       if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
+      dx += touchAxis.x; dz += touchAxis.y;
     }
 
     myState.crouched = !myState.car && !myState.ufo && jumpHeight <= 0.01 && (crouchToggle || keys['ControlLeft'] || keys['ControlRight']);
@@ -202,17 +213,19 @@ function animate(now) {
 
       const nextX = myState.x + dx * speed * dt, nextZ = myState.z + dz * speed * dt;
       if (myState.role === 'caught' || myState.ufo) {
-        myState.x = Math.max(-98, Math.min(98, nextX)); myState.z = Math.max(-98, Math.min(98, nextZ));
+        myState.x = Math.max(-56.5, Math.min(56.5, nextX)); myState.z = Math.max(-56.5, Math.min(56.5, nextZ));
       } else {
-        const res = resolveCollisions(nextX, nextZ); myState.x = res.x; myState.z = res.z;
+        const res = resolveCollisions(nextX, nextZ);
+        myState.x = Math.max(-56.5, Math.min(56.5, res.x));
+        myState.z = Math.max(-56.5, Math.min(56.5, res.z));
         hidingTooCloseToSobe = false;
         if (gameState === 'hiding' && myState.role === 'hider') {
           const dSobe = Math.hypot(myState.x, myState.z);
-          if (dSobe < 12.2) {
+          if (dSobe < 10.5) {
             hidingTooCloseToSobe = true;
             const ang = dSobe > 0.01 ? Math.atan2(myState.z, myState.x) : 0;
-            myState.x = Math.cos(ang) * 12.2;
-            myState.z = Math.sin(ang) * 12.2;
+            myState.x = Math.cos(ang) * 10.5;
+            myState.z = Math.sin(ang) * 10.5;
           }
         }
       }
@@ -268,12 +281,22 @@ function animate(now) {
     }
     m.group.position.y += (targetY - m.group.position.y) * 6 * dt;
     const isCrouched = id === myId ? myState.crouched : Boolean(e.crouched);
-    m.crouchBlend += ((isCrouched ? 1 : 0) - m.crouchBlend) * Math.min(1, 14 * dt);
+    const isKnocked = id === myId ? myState.knocked : Boolean(e.knocked);
+    m.knockBlend = m.knockBlend || 0;
+    m.knockBlend += ((isKnocked ? 1 : 0) - m.knockBlend) * Math.min(1, 10 * dt);
+    m.crouchBlend += ((isCrouched && !isKnocked ? 1 : 0) - m.crouchBlend) * Math.min(1, 14 * dt);
     const cScaleY = 1 - m.crouchBlend * 0.34;
     const cScaleXZ = 1 + m.crouchBlend * 0.06;
     m.bodyGroup.scale.set(cScaleXZ, cScaleY, cScaleXZ);
-    if (m.char3DGroup) m.char3DGroup.scale.set(cScaleXZ, cScaleY, cScaleXZ);
-    m.label.position.y = 2.68 - m.crouchBlend * 0.62;
+    m.bodyGroup.rotation.x = m.knockBlend * (Math.PI / 2);
+    if (m.char3DGroup) {
+      const hasFallAnim = Boolean(m.actions && m.actions.fall);
+      const hasCrouchAnim = Boolean(m.actions && m.actions.crouch);
+      m.char3DGroup.scale.set(hasCrouchAnim ? 1 : cScaleXZ, hasCrouchAnim ? 1 : cScaleY, hasCrouchAnim ? 1 : cScaleXZ);
+      m.char3DGroup.rotation.x = hasFallAnim ? 0 : m.knockBlend * (Math.PI / 2);
+      m.char3DGroup.position.y = hasFallAnim ? 0 : m.knockBlend * 0.28;
+    }
+    m.label.position.y = 2.68 - m.crouchBlend * 0.62 - m.knockBlend * 1.15;
 
 
     m.ufoGroup.visible = Boolean(e.ufo);
@@ -281,7 +304,7 @@ function animate(now) {
 
     m.carGroup.visible = Boolean(e.car) && !e.ufo;
     const has3D = m.char3DGroup && m.char3DGroup.children.length > 0;
-    m.bodyGroup.visible = !e.car && !has3D;
+    m.bodyGroup.visible = !e.car && !e.ufo && !has3D;
     if (m.char3DGroup) m.char3DGroup.visible = !e.car && !e.ufo;
     if (e.car && m.currentCarModel !== e.carModel) {
       m.currentCarModel = e.carModel;
@@ -296,23 +319,67 @@ function animate(now) {
 
     if (m.mixer && m.actions) {
       m.mixer.update(dt);
-      const isSprint = id === myId && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
-      const desired = (!moving || e.ufo || e.car) ? 'idle' : (isSprint ? 'run' : 'walk');
+      const isSprint = id === myId && !myState.crouched && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
+      let desired = 'idle';
+      if (isKnocked && m.actions.fall) desired = 'fall';
+      else if (isCrouched && m.actions.crouch && !e.ufo && !e.car && !isKnocked) desired = 'crouch';
+      else if (!moving || e.ufo || e.car || isKnocked) desired = 'idle';
+      else desired = isSprint ? 'run' : 'walk';
+
+      if (m.actions.crouch && desired === 'crouch') {
+        m.actions.crouch.timeScale = moving ? 1.0 : 0.0;
+      }
       if (m.activeAction !== desired && m.actions[desired]) {
-        m.actions[m.activeAction]?.fadeOut(0.18);
-        m.actions[desired].reset().fadeIn(0.18).play();
+        m.actions[m.activeAction]?.fadeOut(0.16);
+        const nextAct = m.actions[desired];
+        nextAct.reset();
+        if (desired === 'fall') {
+          nextAct.setLoop(THREE.LoopOnce, 1);
+          nextAct.clampWhenFinished = true;
+        } else {
+          nextAct.setLoop(THREE.LoopRepeat, Infinity);
+        }
+        nextAct.fadeIn(0.16).play();
         m.activeAction = desired;
       }
     }
-    if (moving && !e.ufo) {
-      const swing = Math.sin(now * 0.014) * 0.65;
+    if (moving && !e.ufo && !isKnocked) {
+      const isSprintLocal = id === myId && !myState.crouched && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
+      const freq = isSprintLocal ? 0.018 : 0.0135;
+      const amp = isSprintLocal ? 0.85 : 0.62;
+      const phase = now * freq;
+      const swing = Math.sin(phase) * amp;
       m.leftLeg.rotation.x = swing; m.rightLeg.rotation.x = -swing;
-      m.leftArm.rotation.x = -swing * 0.8; m.rightArm.rotation.x = swing * 0.8;
-      m.bodyGroup.position.y = Math.abs(Math.sin(now * 0.014)) * 0.06;
+      if (m.leftKnee) m.leftKnee.rotation.x = Math.max(0, -swing * 0.78);
+      if (m.rightKnee) m.rightKnee.rotation.x = Math.max(0, swing * 0.78);
+      m.leftArm.rotation.x = -swing * 0.82; m.rightArm.rotation.x = swing * 0.82;
+      if (m.torsoGroup) m.torsoGroup.rotation.x = isSprintLocal ? 0.14 : 0.05;
+      if (m.hairSwing) m.hairSwing.rotation.x = 0.22 + Math.abs(Math.sin(phase)) * 0.28;
+      m.bodyGroup.position.y = Math.abs(Math.sin(phase)) * (isSprintLocal ? 0.09 : 0.055);
     } else {
       m.leftLeg.rotation.x *= 0.8; m.rightLeg.rotation.x *= 0.8;
+      if (m.leftKnee) m.leftKnee.rotation.x *= 0.8;
+      if (m.rightKnee) m.rightKnee.rotation.x *= 0.8;
       m.leftArm.rotation.x *= 0.8; m.rightArm.rotation.x *= 0.8;
-      m.bodyGroup.position.y = 0;
+      if (m.torsoGroup) {
+        m.torsoGroup.rotation.x *= 0.85;
+        m.torsoGroup.scale.y = 1 + Math.sin(now * 0.003) * 0.012;
+      }
+      if (m.hairSwing) m.hairSwing.rotation.x *= 0.85;
+      m.bodyGroup.position.y = m.knockBlend * 0.28;
+    }
+
+    // OBJ_WALK_ANIM: Statik man.obj için canlı yürüyüş/koşu salınımı
+    if (has3D && !m.mixer && m.char3DGroup) {
+      if (moving && !e.ufo && !e.car && !isKnocked) {
+        const isSp = id === myId && !myState.crouched && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
+        const ph = now * (isSp ? 0.018 : 0.0135);
+        m.char3DGroup.position.y = Math.abs(Math.sin(ph)) * (isSp ? 0.12 : 0.075);
+        m.char3DGroup.rotation.z = Math.sin(ph) * (isSp ? 0.065 : 0.04);
+        m.char3DGroup.rotation.x = isSp ? 0.11 : 0.04;
+      } else {
+        m.char3DGroup.rotation.z *= 0.85;
+      }
     }
 
     m.mask.visible = e.skin === 'skin_mask';
@@ -366,6 +433,16 @@ function animate(now) {
     const hideLabelFromSeeker = (gameState === 'seeking' && myState.role === 'seeker' && id !== myId && e.role === 'hider' && !e.safe && !isBotEntity(id, e));
     m.label.visible = !(id === myId && isFirstPerson && myState.car) && !hideLabelFromSeeker;
     m.group.visible = visible;
+    if (m.seekerDot) {
+      // Ebenin başının üstünde kırmızı nokta (herkes ebeyi uzaktan tanır)
+      const isSeekerNow = e.role === 'seeker';
+      m.seekerDot.visible = isSeekerNow;
+      if (isSeekerNow) {
+        const pulse = 1 + Math.sin(now * 0.006) * 0.18;
+        m.seekerDot.scale.setScalar(pulse);
+        m.seekerDot.position.y = 3.25 + Math.sin(now * 0.004) * 0.06;
+      }
+    }
     m.mats.forEach(mat => mat.opacity = opacity);
 
     // Kural 7: Görünür ve görüş hattındaki en yakın hedef (E veya Sol Tık için)
@@ -423,6 +500,30 @@ function animate(now) {
     flashlight.position.set(seekerObj.position.x, seekerObj.position.y + 2.2, seekerObj.position.z);
     flashlight.target.position.set(seekerObj.position.x + Math.sin(seekerObj.rotation.y) * 14, 0.5, seekerObj.position.z + Math.cos(seekerObj.rotation.y) * 14);
   } else flashlight.intensity = 0;
+
+  // Fırlatılan taşları döndür + Pusu görünürlüğünü ve bekleme sürelerini güncelle
+  for (const pm of projMeshes.values()) {
+    if (pm.userData.kind === 'stone') { pm.rotation.x += 10 * dt; pm.rotation.y += 8 * dt; }
+  }
+  for (const tm of trapMeshes.values()) {
+    if (!tm.armed) { tm.group.visible = false; continue; }
+    const d = Math.hypot(tm.x - myState.x, tm.z - myState.z);
+    const isFriendly = (tm.team === 'seeker' && myState.role === 'seeker') || (tm.team === 'hider' && myState.role === 'hider') || myState.role === 'caught';
+    if (isFriendly) {
+      tm.group.visible = true;
+      tm.mats.forEach(mat => mat.opacity = 0.88);
+    } else if (tm.team === 'map') {
+      tm.group.visible = true;
+      tm.mats.forEach(mat => mat.opacity = d < 6.5 ? 0.82 : 0.28);
+    } else {
+      tm.group.visible = d < 6.5;
+      if (tm.group.visible) tm.mats.forEach(mat => mat.opacity = Math.max(0.22, (6.5 - d) / 6.5));
+    }
+  }
+  const throwEl = document.getElementById('btn-throw-cd');
+  if (throwEl) throwEl.textContent = myState.throwCd > 0 ? myState.throwCd + 's' : 'HAZIR';
+  const trapEl = document.getElementById('btn-trap-cd');
+  if (trapEl) trapEl.textContent = myState.trapCd > 0 ? myState.trapCd + 's' : 'HAZIR';
 
   updateActionBanner();
 

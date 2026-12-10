@@ -1,0 +1,42 @@
+newmtl Defne_skin
+Kd 0.937 0.753 0.627
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Defne_hair
+Kd 0.851 0.643 0.255
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Defne_top
+Kd 0.122 0.655 0.659
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Defne_bottom
+Kd 0.122 0.655 0.659
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Defne_shoes
+Kd 1.000 1.000 1.000
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Defne_accent
+Kd 1.000 1.000 1.000
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Defne_eye
+Kd 0.067 0.067 0.067
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+

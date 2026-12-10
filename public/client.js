@@ -7,11 +7,43 @@ function isBotEntity(id, e) { return Boolean(e && e.isBot) || String(id).startsW
 let joinParams = null, reconnectAttempts = 0, reconnectTimer = null;
 
 let selectedGender = 'male', selectedOutfit = 'street', selectedColor = 0x2563eb;
-window.selectGender = (g) => { selectedGender = g; document.getElementById('g-male').classList.toggle('active', g === 'male'); document.getElementById('g-female').classList.toggle('active', g === 'female'); };
-window.selectOutfit = (o) => { selectedOutfit = o; ['street', 'tactical', 'formal', 'sport'].forEach(k => document.getElementById('o-' + k).classList.toggle('active', k === o)); };
-window.selectColor = (col, el) => { selectedColor = col; document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active')); el.classList.add('active'); };
+function updateOutfitLabels() {
+  const isF = selectedGender === 'female';
+  const s = document.getElementById('o-street'), f = document.getElementById('o-formal');
+  if (s) s.textContent = isF ? '🧥 Kapüşonlu' : '👕 Günlük';
+  if (f) f.textContent = isF ? '👗 Şık / Etek' : '👔 Şık / Takım';
+}
+window.selectGender = (g) => {
+  selectedGender = g;
+  document.getElementById('g-male').classList.toggle('active', g === 'male');
+  document.getElementById('g-female').classList.toggle('active', g === 'female');
+  document.getElementById('g-walter')?.classList.toggle('active', g === 'walter');
+  document.getElementById('g-remy')?.classList.toggle('active', g === 'remy');
+  updateOutfitLabels();
+  window.refreshAvatarPreview?.();
+};
+window.selectOutfit = (o) => {
+  selectedOutfit = o;
+  ['street', 'tactical', 'formal', 'sport'].forEach(k => document.getElementById('o-' + k).classList.toggle('active', k === o));
+  window.refreshAvatarPreview?.();
+};
+window.selectColor = (col, el) => {
+  selectedColor = col;
+  document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
+  el.classList.add('active');
+  window.refreshAvatarPreview?.();
+};
+window.initAvatarPreview?.();
 
 let isFirstPerson = false, fpsYaw = 0, fpsPitch = 0;
+// --- DONMA (isim tahmini sonrası ebe + tıklanan oyuncu 4 sn durur) ---
+const FREEZE_MS = 4000;
+let frozenUntil = 0;
+function freezeMe(ms) {
+  frozenUntil = Math.max(frozenUntil, performance.now() + (ms || FREEZE_MS));
+  crouchToggle = false;
+}
+function isFrozen() { return performance.now() < frozenUntil; }
 function toggleCameraMode() {
   isFirstPerson = !isFirstPerson;
   const btn = document.getElementById('cam-btn'), ch = document.getElementById('crosshair'), hint = document.getElementById('fps-hint');
@@ -71,7 +103,7 @@ document.addEventListener('mousemove', (e) => {
 });
 
 let ws = null, myId = null;
-let myState = { x: 0, z: 8, rotY: 0, role: 'hider', hidden: false, crouched: false, spotted: false, safe: false, invis: false, slowed: false, ufo: false, car: false, carModel: 0, coins: 500 };
+let myState = { x: 0, z: 8, rotY: 0, role: 'hider', hidden: false, crouched: false, spotted: false, safe: false, invis: false, slowed: false, knocked: false, knockedLeft: 0, throwCd: 0, trapCd: 0, ufo: false, car: false, carModel: 0, coins: 500 };
 let carSpeed = 0, nearCar = null, activeDrivenCar = null, jumpVel = 0, jumpHeight = 0;
 let gameState = 'lobby', isNight = false, stamina = 100, isExhausted = false, spotCandidate = null;
 let latestStatePlayers = [], nameGuessTargetId = null, nameGuessOptions = [], hidingTooCloseToSobe = false, lastTopDownAimAt = 0;
@@ -81,9 +113,11 @@ const SAKLAMBAC_V2_INTEGRATED = true;
 const FEATURES_V3_INTEGRATED = true;
 let crouchToggle = false, localCrouchBlend = 0;
 let spectateMode = 'follow', spectateTargetId = null;
-const remotePlayers = new Map(), decoyMeshes = new Map(), smokeMeshes = new Map(), projMeshes = new Map();
+const remotePlayers = new Map(), decoyMeshes = new Map(), smokeMeshes = new Map(), projMeshes = new Map(), trapMeshes = new Map();
 
 window.usePower = (power) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'use_power', power })); };
+window.throwStone = () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'throw_stone' })); };
+window.placeTrap = () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'place_trap' })); };
 window.buyCosmetic = (item) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'buy_cosmetic', item })); };
 window.addVipCoins = () => { if (!DEV_MODE) return; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'add_vip_coins' })); };
 
@@ -93,7 +127,12 @@ document.getElementById('night-btn').onclick = () => { if (ws) ws.send(JSON.stri
 document.getElementById('add-bot-btn').onclick = () => { if (ws) ws.send(JSON.stringify({ type: 'add_bot' })); };
 document.getElementById('clear-bot-btn').onclick = () => { if (ws) ws.send(JSON.stringify({ type: 'clear_bots' })); };
 document.getElementById('sound-btn').onclick = toggleSound;
-renderer.domElement.addEventListener('contextmenu', e => { e.preventDefault(); if (myId) window.usePower('slow'); });
+renderer.domElement.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (!myId) return;
+  if (gameState === 'seeking' && myState.role === 'seeker') window.throwStone();
+  else window.usePower('slow');
+});
 
 const keys = {};
 window.addEventListener('keydown', e => {
@@ -142,7 +181,13 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyE' && spotCandidate && gameState === 'seeking' && myState.role === 'seeker') {
     openNameGuessModal(spotCandidate.id);
   }
-  if (e.code === 'Space' && !e.repeat && myId && !myState.car && !myState.ufo && jumpHeight <= 0.01) {
+  if ((e.code === 'KeyQ' || e.code === 'KeyX') && !e.repeat && myId && gameState === 'seeking' && myState.role === 'seeker') {
+    window.throwStone();
+  }
+  if (e.code === 'KeyT' && !e.repeat && myId) {
+    window.placeTrap();
+  }
+  if (e.code === 'Space' && !e.repeat && myId && !myState.car && !myState.ufo && jumpHeight <= 0.01 && !isFrozen() && !myState.knocked) {
     crouchToggle = false;
     myState.crouched = false;
     jumpVel = 8.4;
@@ -254,6 +299,7 @@ function connectWS() {
     try { data = JSON.parse(event.data); } catch (err) { return; }
     if (data.type === 'welcome') {
       myId = data.id;
+      window.stopAvatarPreview?.();
       document.getElementById('join-screen').style.display = 'none';
       document.getElementById('hud').style.display = 'flex';
       document.getElementById('power-bar').style.display = 'flex';
@@ -263,6 +309,11 @@ function connectWS() {
       document.body.classList.add('in-game');
     }
     if (data.type === 'system') addLog(data.text);
+    // Sunucu, isim tahmininde ebeyi ve tıklanan oyuncuyu dondurur: { type:'freeze', ids:[ebeId, hedefId], ms:4000 }
+    if (data.type === 'freeze' && Array.isArray(data.ids) && data.ids.includes(myId)) {
+      freezeMe(data.ms);
+      addLog('🧊 İsim tahmini! ' + Math.round((data.ms || FREEZE_MS) / 1000) + ' saniye hareket edemezsin.');
+    }
     if (data.type === 'announce') showAnnouncement(data.title, data.sub, data.style);
     if (data.type === 'round_summary') showRoundSummary(data);
     if (data.type === 'car_park') {
@@ -282,6 +333,9 @@ function connectWS() {
       if (data.fx === 'confetti') spawnBurst(data.x, data.z, 0xfbbf24, 28, 10);
       if (data.fx === 'decoy_bust') spawnBurst(data.x, data.z, 0xe84393, 24, 8);
       if (data.fx === 'slow_hit') spawnBurst(data.x, data.z, 0x38bdf8, 16, 6);
+      if (data.fx === 'knockdown') { spawnBurst(data.x, data.z, 0xf59e0b, 26, 9); spawnBurst(data.x, data.z, 0xfef08a, 14, 6); }
+      if (data.fx === 'trap_snap') spawnBurst(data.x, data.z, 0xef4444, 24, 8);
+      if (data.fx === 'trap_place') spawnBurst(data.x, data.z, 0x94a3b8, 10, 4);
       if (data.fx === 'canak_comlek') {
         closeNameGuessModal();
         spawnBurst(0, 0, 0xef4444, 36, 12);
@@ -336,12 +390,12 @@ function handleStateMessage(data) {
           if (p.id === myId) { myState.x = p.x; myState.z = p.z; }
         }
         const e = remotePlayers.get(p.id);
-        Object.assign(e, { role: p.role, isBot: Boolean(p.isBot), hidden: p.hidden, crouched: Boolean(p.crouched), spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, skin: p.skin, trail: p.trail, stats: p.stats });
+        Object.assign(e, { role: p.role, isBot: Boolean(p.isBot), hidden: p.hidden, crouched: Boolean(p.crouched), spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, knocked: Boolean(p.knocked), knockedLeft: p.knockedLeft || 0, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, skin: p.skin, trail: p.trail, stats: p.stats });
 
         if (p.id === myId) {
           if ((myState.role !== p.role || prevGameState !== 'hiding') && data.state === 'hiding') { myState.x = p.x; myState.z = p.z; }
           const _wasDriving = myState.car;
-          Object.assign(myState, { role: p.role, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, coins: p.coins });
+          Object.assign(myState, { role: p.role, spotted: p.spotted, safe: p.safe, invis: p.invis, slowed: p.slowed, knocked: Boolean(p.knocked), knockedLeft: p.knockedLeft || 0, throwCd: p.throwCd || 0, trapCd: p.trapCd || 0, ufo: p.ufo, car: p.car, carModel: p.carModel || 0, coins: p.coins });
           if (_wasDriving && !p.car && activeDrivenCar) { parkCarAtCurrentSpot(); carSpeed = 0; }
           document.getElementById('coin-badge').textContent = `🪙 ${p.coins} Altın`;
 
@@ -393,13 +447,48 @@ function handleStateMessage(data) {
       (data.projectiles || []).forEach(pr => {
         prjIds.add(pr.id);
         if (!projMeshes.has(pr.id)) {
-          const pm = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+          const isStone = pr.kind === 'stone';
+          const pm = isStone
+            ? new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), new THREE.MeshStandardMaterial({ color: 0xd97706, emissive: 0x92400e, emissiveIntensity: 0.45, roughness: 0.7 }))
+            : new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+          pm.userData.kind = pr.kind || 'ice';
           scene.add(pm); projMeshes.set(pr.id, pm);
         }
-        projMeshes.get(pr.id).position.set(pr.x, 1.1, pr.z);
+        const pm = projMeshes.get(pr.id);
+        const arcY = pr.kind === 'stone' ? 1.2 + Math.sin(Math.min(1, Math.max(0, pr.t || 0.5)) * Math.PI) * 1.1 : 1.1;
+        pm.position.set(pr.x, arcY, pr.z);
       });
       for (const [id, pm] of projMeshes.entries()) {
         if (!prjIds.has(id)) { scene.remove(pm); pm.geometry.dispose(); pm.material.dispose(); projMeshes.delete(id); }
+      }
+
+      // Pusu (Tuzak) objeleri
+      const trpIds = new Set();
+      (data.traps || []).forEach(tr => {
+        trpIds.add(tr.id);
+        if (!trapMeshes.has(tr.id)) {
+          const tg = new THREE.Group();
+          const col = tr.team === 'seeker' ? 0xef4444 : (tr.team === 'hider' ? 0x22c55e : 0xf59e0b);
+          const baseMat = new THREE.MeshStandardMaterial({ color: 0x3f3a2c, roughness: 0.95, transparent: true, opacity: 0.85 });
+          const ringMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+          const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.08, 14), baseMat);
+          pad.position.y = 0.05; tg.add(pad);
+          const jaw = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.18, 18), ringMat);
+          jaw.rotation.x = -Math.PI / 2; jaw.position.y = 0.11; tg.add(jaw);
+          tg.position.set(tr.x, 0, tr.z);
+          scene.add(tg);
+          trapMeshes.set(tr.id, { group: tg, mats: [baseMat, ringMat], team: tr.team, ownerId: tr.ownerId, x: tr.x, z: tr.z, armed: tr.armed });
+        }
+        const tm = trapMeshes.get(tr.id);
+        tm.armed = tr.armed;
+        tm.x = tr.x; tm.z = tr.z;
+      });
+      for (const [id, tm] of trapMeshes.entries()) {
+        if (!trpIds.has(id)) {
+          scene.remove(tm.group);
+          tm.group.traverse(n => { if (n.geometry) n.geometry.dispose(); if (n.material) n.material.dispose(); });
+          trapMeshes.delete(id);
+        }
       }
   }
 }
@@ -574,6 +663,7 @@ window.submitNameGuess = function(guessedId) {
     return;
   }
   ws.send(JSON.stringify({ type: 'spot', targetId: nameGuessTargetId, guessedId }));
+  freezeMe(FREEZE_MS);   // ebe hemen durur (hedefi sunucudan gelen 'freeze' mesajı durdurur)
   closeNameGuessModal();
   if (isFirstPerson && !myState.ufo) renderer.domElement.requestPointerLock?.();
 };
@@ -710,7 +800,7 @@ function resolveCollisions(x, z, radius = 0.55) {
 
 const mapCanvas = document.getElementById('minimap'), mapCtx = mapCanvas.getContext('2d');
 function drawMinimap(now) {
-  const S = mapCanvas.width, toM = v => ((v + 100) / 200) * S, sc = S / 200;
+  const MAP_HALF = 60, S = mapCanvas.width, toM = v => ((v + MAP_HALF) / (MAP_HALF * 2)) * S, sc = S / (MAP_HALF * 2);
   mapCtx.fillStyle = isNight ? '#13261b' : '#38703b'; mapCtx.fillRect(0, 0, S, S);
   mapCtx.fillStyle = '#475569';
   mapRoads.forEach(r => { mapCtx.save(); mapCtx.translate(toM(r.cx), toM(r.cz)); mapCtx.rotate(-r.angle); mapCtx.fillRect((-r.w/2)*sc, (-r.l/2)*sc, r.w*sc, r.l*sc); mapCtx.restore(); });
@@ -728,6 +818,13 @@ function drawMinimap(now) {
     if (!show) continue;
     mapCtx.fillStyle = e.ufo ? '#00f5d4' : (e.role === 'seeker' ? '#ff3f34' : (e.spotted ? '#ffd700' : '#38ef7d'));
     mapCtx.beginPath(); mapCtx.arc(toM(px), toM(pz), e.ufo ? 5 : 3.6, 0, Math.PI*2); mapCtx.fill();
+  }
+  for (const tm of trapMeshes.values()) {
+    if (!tm.armed) continue;
+    const isFriendly = (tm.team === 'seeker' && myState.role === 'seeker') || (tm.team === 'hider' && myState.role === 'hider') || myState.role === 'caught';
+    if (!isFriendly && tm.team !== 'map') continue;
+    mapCtx.fillStyle = tm.team === 'map' ? 'rgba(245,158,11,0.55)' : (tm.team === 'seeker' ? '#ef4444' : '#22c55e');
+    mapCtx.beginPath(); mapCtx.arc(toM(tm.x), toM(tm.z), 2.5, 0, Math.PI * 2); mapCtx.fill();
   }
   if (myId) {
     const mx = toM(myState.x), mz = toM(myState.z);

@@ -1,0 +1,42 @@
+newmtl Elif_skin
+Kd 0.961 0.816 0.710
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Elif_hair
+Kd 0.420 0.227 0.122
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Elif_top
+Kd 1.000 0.435 0.659
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Elif_bottom
+Kd 1.000 0.435 0.659
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Elif_shoes
+Kd 0.761 0.094 0.357
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Elif_accent
+Kd 1.000 1.000 1.000
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Elif_eye
+Kd 0.067 0.067 0.067
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+

@@ -12,36 +12,44 @@ const wss = new WebSocket.Server({ server });
 const rooms = new Map();
 let nextId = 1;
 
-// 90° Düzenli Harita Bina Çarpışma Kutuları (Botların binalardan geçmemesi için)
+const MAP_LIMIT = 56.5;
+const SOBE_NOCAMP_R = 10.5;
+
+// Kompakt 116x116m Harita Bina Çarpışma Kutuları (Botlar ve fırlatılan taşlar için)
 const BOT_OBSTACLES = [
-  { cx: 18, cz: -18, hw: 6.4, hd: 5.4 }, { cx: 38, cz: -18, hw: 7.4, hd: 5.4 },
-  { cx: 18, cz: -40, hw: 6.4, hd: 5.4 }, { cx: 38, cz: -40, hw: 6.4, hd: 5.4 },
-  { cx: -18, cz: -18, hw: 6.4, hd: 5.4 }, { cx: -38, cz: -18, hw: 6.4, hd: 5.4 },
-  { cx: -18, cz: -40, hw: 6.4, hd: 5.4 }, { cx: -38, cz: -40, hw: 6.4, hd: 5.4 },
-  { cx: 20, cz: 18, hw: 7.4, hd: 5.4 }, { cx: 40, cz: 18, hw: 6.4, hd: 5.4 },
-  { cx: 40, cz: 40, hw: 6.4, hd: 5.4 },
-  { cx: -18, cz: 18, hw: 6.9, hd: 5.4 }, { cx: -38, cz: 18, hw: 6.4, hd: 5.4 },
-  { cx: -38, cz: 40, hw: 6.4, hd: 5.4 },
-  { cx: 78, cz: -18, hw: 5.4, hd: 6.4 }, { cx: 78, cz: 18, hw: 5.4, hd: 6.4 },
-  { cx: -78, cz: 20, hw: 5.4, hd: 6.4 },
-  { cx: -28, cz: -76, hw: 8.2, hd: 8.2 }, { cx: 28, cz: -76, hw: 8.2, hd: 8.2 },
-  { cx: -28, cz: 76, hw: 8.2, hd: 8.2 }, { cx: 28, cz: 76, hw: 8.2, hd: 8.2 },
-  { cx: -78, cz: -76, hw: 6.2, hd: 6.2 }, { cx: 78, cz: -76, hw: 6.2, hd: 6.2 },
-  { cx: -78, cz: 76, hw: 6.2, hd: 6.2 }, { cx: 78, cz: 76, hw: 6.2, hd: 6.2 },
-  { cx: 78, cz: -38, hw: 6.0, hd: 6.0 }, { cx: 78, cz: 38, hw: 6.0, hd: 6.0 },
-  { cx: -78, cz: 40, hw: 6.0, hd: 6.0 }
+  // Kuzey-Doğu
+  { cx: 16, cz: -15, hw: 5.4, hd: 4.4 }, { cx: 31, cz: -15, hw: 5.4, hd: 4.4 },
+  { cx: 17, cz: -32, hw: 5.4, hd: 4.4 }, { cx: 32, cz: -32, hw: 4.9, hd: 4.9 },
+  // Kuzey-Batı
+  { cx: -16, cz: -15, hw: 5.4, hd: 4.4 }, { cx: -31, cz: -15, hw: 5.4, hd: 4.4 },
+  { cx: -17, cz: -32, hw: 5.4, hd: 4.4 }, { cx: -32, cz: -32, hw: 4.9, hd: 4.9 },
+  // Güney-Doğu
+  { cx: 16, cz: 15, hw: 5.9, hd: 4.4 }, { cx: 32, cz: 15, hw: 5.4, hd: 4.4 },
+  { cx: 32, cz: 33, hw: 5.4, hd: 4.4 },
+  // Güney-Batı
+  { cx: -16, cz: 15, hw: 5.9, hd: 4.4 }, { cx: -32, cz: 15, hw: 5.4, hd: 4.4 },
+  { cx: -32, cz: 33, hw: 5.4, hd: 4.4 }
 ];
 
-// Haritadaki Gerçek Saklanma Noktaları (Çalılar ve Pazar/Park Çadırları)
+// Kompakt Haritadaki Yoğun Saklanma Noktaları
 const BOT_HIDE_SPOTS = [
-  [10, -29], [28, -29], [48, -14], [48, -44],
-  [-10, -29], [-28, -29], [-48, -14], [-48, -44],
-  [10, 29], [10, 47], [30, 47], [48, 29],
-  [-10, 29], [-10, 47], [-28, 47], [-48, 29],
-  [15, 33], [24, 33], [15, 43], [24, 43],
-  [-14, 39], [-24, 39], [-14, -66], [14, -66],
-  [-44, -66], [44, -66], [-14, 66], [14, 66],
-  [-44, 66], [44, 66], [66, -46], [66, 46]
+  [10, -23], [24, -23], [37, -23], [37, -9],
+  [-10, -23], [-24, -23], [-37, -23], [-37, -9],
+  [12, 26], [20, 26], [12, 34], [20, 34],
+  [-12, 27], [-21, 33], [-10, 35], [-25, 24],
+  [9, -37], [25, -37], [-9, -37], [-25, -37],
+  [25, 37], [37, 25], [-37, 25], [-9, 22],
+  [-52, -32], [52, -32], [52, 32], [-52, 32],
+  [-52, -52], [52, -52], [52, 52], [-52, 52],
+  [-16, -52], [16, -52], [-16, 52], [16, 52],
+  [52, -14], [52, 14]
+];
+
+// Haritadaki 6 Sabit Pusu (Dar geçitler ve Sobe yaklaşımları)
+const MAP_AMBUSH_SPOTS = [
+  [23.5, -15], [-23.5, -15],
+  [24, 15], [-24, 15],
+  [0, -36], [0, 36]
 ];
 
 const BOT_PROFILES = [
@@ -55,9 +63,16 @@ const BOT_PROFILES = [
   { name: '🤖 Selin', gender: 'female', outfit: 'tactical', color: 0xca8a04 }
 ];
 
+function hitsObstacle(x, z, pad = 0.25) {
+  for (const b of BOT_OBSTACLES) {
+    if (Math.abs(x - b.cx) < b.hw + pad && Math.abs(z - b.cz) < b.hd + pad) return true;
+  }
+  return false;
+}
+
 function resolveBotPos(x, z, r = 0.7) {
-  let nx = Math.max(-95, Math.min(95, x));
-  let nz = Math.max(-95, Math.min(95, z));
+  let nx = Math.max(-MAP_LIMIT + 1, Math.min(MAP_LIMIT - 1, x));
+  let nz = Math.max(-MAP_LIMIT + 1, Math.min(MAP_LIMIT - 1, z));
   for (const b of BOT_OBSTACLES) {
     const clx = Math.max(b.cx - b.hw, Math.min(nx, b.cx + b.hw));
     const clz = Math.max(b.cz - b.hd, Math.min(nz, b.cz + b.hd));
@@ -85,6 +100,7 @@ function getRoom(code) {
       decoys: [],
       smokes: [],
       projectiles: [],
+      traps: [],
       pendingClaims: [],
       firstCaughtId: null,
       caughtOrder: [],
@@ -120,7 +136,7 @@ function addSmartBot(room) {
   const prof = BOT_PROFILES.find(b => !usedNames.has(b.name)) || BOT_PROFILES[botCount % BOT_PROFILES.length];
   const id = 'bot_' + (nextId++);
   const ang = Math.random() * Math.PI * 2;
-  const dist = 10 + Math.random() * 8;
+  const dist = 8 + Math.random() * 6;
 
   const bot = {
     id,
@@ -140,6 +156,9 @@ function addSmartBot(room) {
     safe: false,
     invisTimer: 0,
     slowTimer: 0,
+    knockedTimer: 0,
+    throwCooldown: 0,
+    trapCooldown: 0,
     ufoTimer: 0,
     carTimer: 0,
     carModel: 0,
@@ -154,6 +173,19 @@ function addSmartBot(room) {
   };
   room.players.set(id, bot);
   return bot;
+}
+
+function spawnMapAmbushes(room) {
+  room.traps = MAP_AMBUSH_SPOTS.map(([x, z], idx) => ({
+    id: 'mtrap_' + idx + '_' + (nextId++),
+    ownerId: 'map',
+    ownerName: 'Harita',
+    team: 'map',
+    x,
+    z,
+    armed: true,
+    rearmTimer: 0
+  }));
 }
 
 function startRound(room, forcedSeekerId = null) {
@@ -176,9 +208,10 @@ function startRound(room, forcedSeekerId = null) {
   room.decoys = [];
   room.smokes = [];
   room.projectiles = [];
+  spawnMapAmbushes(room);
   room.winner = '';
   room.state = 'hiding';
-  room.timer = 25;
+  room.timer = 22;
   room.roundElapsed = 0;
 
   const shuffledSpots = [...BOT_HIDE_SPOTS].sort(() => Math.random() - 0.5);
@@ -191,6 +224,9 @@ function startRound(room, forcedSeekerId = null) {
     p.safe = false;
     p.invisTimer = 0;
     p.slowTimer = 0;
+    p.knockedTimer = 0;
+    p.throwCooldown = 0;
+    p.trapCooldown = 0;
     p.ufoTimer = 0;
     p.lastPenaltyAt = 0;
     p.stats.roundCatches = 0;
@@ -210,12 +246,12 @@ function startRound(room, forcedSeekerId = null) {
     } else {
       p.role = 'hider';
       const ang = (hIdx / Math.max(1, ids.length - 1)) * Math.PI * 2;
-      p.x = Math.cos(ang) * 16;
-      p.z = Math.sin(ang) * 16;
+      p.x = Math.cos(ang) * 13;
+      p.z = Math.sin(ang) * 13;
       p.rotY = ang;
       if (p.isBot) {
         const sp = shuffledSpots[hIdx % shuffledSpots.length];
-        p.ai = { targetX: sp[0], targetZ: sp[1], mode: 'goto_hide', timer: 14 + Math.random() * 25, stuckTicks: 0, detourDir: Math.random() > 0.5 ? 1 : -1, spotCooldown: 0 };
+        p.ai = { targetX: sp[0], targetZ: sp[1], mode: 'goto_hide', timer: 12 + Math.random() * 20, stuckTicks: 0, detourDir: Math.random() > 0.5 ? 1 : -1, spotCooldown: 0 };
       }
       hIdx++;
     }
@@ -224,18 +260,20 @@ function startRound(room, forcedSeekerId = null) {
   const seeker = room.players.get(seekerId);
   broadcast(room, {
     type: 'system',
-    text: `🙈 ${seeker ? seeker.name : 'Ebe'} EBE seçildi! 25 saniye gözleri kapalı sayıyor, saklanın!`
+    text: `🙈 ${seeker ? seeker.name : 'Ebe'} EBE seçildi! 22 sn gözleri kapalı sayıyor — dar haritada hızla saklanın!`
   });
 }
 
 function finishRound(room) {
   room.state = 'ended';
   room.pendingClaims = [];
+  room.traps = [];
 
   let caughtCount = 0, safeCount = 0, activeHiders = 0;
   for (const p of room.players.values()) {
     releaseCarIfDriving(room, p);
     p.crouched = false;
+    p.knockedTimer = 0;
     if (p.role === 'caught') caughtCount++;
     else if (p.role === 'hider') {
       if (p.safe) safeCount++;
@@ -302,7 +340,25 @@ function applyFinisherFx(room, seeker, x, z) {
   broadcast(room, { type: 'fx', fx, x, z });
 }
 
-function stepBotMovement(bot, tx, tz, speed, dt, avoidSobe12 = false) {
+function fireStoneProjectile(room, thrower, aimYaw) {
+  thrower.throwCooldown = 4.0;
+  const yaw = (aimYaw !== undefined && Number.isFinite(aimYaw)) ? aimYaw : thrower.rotY;
+  room.projectiles.push({
+    id: 'stn_' + (nextId++),
+    kind: 'stone',
+    ownerId: thrower.id,
+    ownerName: thrower.name,
+    x: thrower.x + Math.sin(yaw) * 1.0,
+    z: thrower.z + Math.cos(yaw) * 1.0,
+    vx: Math.sin(yaw) * 34,
+    vz: Math.cos(yaw) * 34,
+    life: 1.05,
+    maxLife: 1.05
+  });
+  broadcast(room, { type: 'fx', fx: 'throw_stone', x: thrower.x, z: thrower.z });
+}
+
+function stepBotMovement(bot, tx, tz, speed, dt, avoidSobe = false) {
   let dx = tx - bot.x, dz = tz - bot.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.45) return true;
@@ -327,12 +383,12 @@ function stepBotMovement(bot, tx, tz, speed, dt, avoidSobe12 = false) {
   }
 
   let nx = res.x, nz = res.z;
-  if (avoidSobe12) {
+  if (avoidSobe) {
     const dS = Math.hypot(nx, nz);
-    if (dS < 12.6) {
+    if (dS < SOBE_NOCAMP_R + 0.4) {
       const a = dS > 0.01 ? Math.atan2(nz, nx) : 0;
-      nx = Math.cos(a) * 12.6;
-      nz = Math.sin(a) * 12.6;
+      nx = Math.cos(a) * (SOBE_NOCAMP_R + 0.4);
+      nz = Math.sin(a) * (SOBE_NOCAMP_R + 0.4);
     }
   }
 
@@ -345,6 +401,7 @@ function stepBotMovement(bot, tx, tz, speed, dt, avoidSobe12 = false) {
 function updateSmartBots(room, seeker, dt) {
   for (const bot of room.players.values()) {
     if (!bot.isBot) continue;
+    if (bot.knockedTimer > 0) continue; // Yere düşen bot hareket edemez
 
     if (room.state === 'lobby' || room.state === 'ended') {
       bot.crouched = false;
@@ -353,7 +410,7 @@ function updateSmartBots(room, seeker, dt) {
       if (bot.ai.timer <= 0) {
         bot.ai.timer = 2.5 + Math.random() * 4;
         const a = Math.random() * Math.PI * 2;
-        const r = 8 + Math.random() * 14;
+        const r = 7 + Math.random() * 12;
         bot.ai.targetX = Math.cos(a) * r;
         bot.ai.targetZ = Math.sin(a) * r;
       }
@@ -368,13 +425,8 @@ function updateSmartBots(room, seeker, dt) {
       }
       if (bot.role === 'hider') {
         const arrived = stepBotMovement(bot, bot.ai.targetX, bot.ai.targetZ, 9.6, dt, true);
-        if (arrived) {
-          bot.hidden = true;
-          bot.crouched = true;
-        } else {
-          bot.hidden = false;
-          bot.crouched = false;
-        }
+        bot.hidden = arrived;
+        bot.crouched = arrived;
       }
       continue;
     }
@@ -388,31 +440,28 @@ function updateSmartBots(room, seeker, dt) {
         const seekerToSobe = seeker ? Math.hypot(seeker.x, seeker.z) : 999;
 
         if (bot.spotted) {
-          // Görüldü -> Sobe noktasına tam hız koş!
           bot.hidden = false;
           bot.crouched = false;
-          stepBotMovement(bot, 0, 0, 12.4 * spdMult, dt, false);
-        } else if (distToSeeker < 15.5) {
-          // Ebe çok yaklaştı: Sobe yakınsa Sobeye, değilse uzaklaş
+          stepBotMovement(bot, 0, 0, 12.2 * spdMult, dt, false);
+        } else if (distToSeeker < 14.5) {
           bot.hidden = false;
           bot.crouched = false;
-          if (distToSobe + 5 < seekerToSobe) {
-            stepBotMovement(bot, 0, 0, 11.8 * spdMult, dt, false);
+          if (distToSobe + 4 < seekerToSobe) {
+            stepBotMovement(bot, 0, 0, 11.6 * spdMult, dt, false);
           } else {
             const awayX = bot.x + (bot.x - seeker.x) * 2.5;
             const awayZ = bot.z + (bot.z - seeker.z) * 2.5;
-            stepBotMovement(bot, awayX, awayZ, 11.2 * spdMult, dt, false);
+            stepBotMovement(bot, awayX, awayZ, 11.0 * spdMult, dt, false);
           }
         } else {
           bot.ai.timer -= dt;
-          if (bot.ai.timer <= 0 && distToSeeker > 28 && seekerToSobe > 20) {
-            // Fırsat bulup gizlice Sobe'ye koş
+          if (bot.ai.timer <= 0 && distToSeeker > 22 && seekerToSobe > 16) {
             bot.ai.mode = 'sneak_sobe';
           }
           if (bot.ai.mode === 'sneak_sobe') {
             bot.hidden = false;
-            bot.crouched = distToSeeker < 26;
-            stepBotMovement(bot, 0, 0, (bot.crouched ? 6.5 : 10.6) * spdMult, dt, false);
+            bot.crouched = distToSeeker < 22;
+            stepBotMovement(bot, 0, 0, (bot.crouched ? 6.5 : 10.4) * spdMult, dt, false);
           } else {
             const arrived = stepBotMovement(bot, bot.ai.targetX, bot.ai.targetZ, 9.2 * spdMult, dt, false);
             bot.hidden = arrived;
@@ -425,10 +474,8 @@ function updateSmartBots(room, seeker, dt) {
         bot.ai.spotCooldown = Math.max(0, bot.ai.spotCooldown - dt);
 
         if (room.pendingClaims.length > 0) {
-          // Birini gördü -> Hemen Sobe noktasına koş!
-          stepBotMovement(bot, 0, 0, 13.0 * spdMult, dt, false);
+          stepBotMovement(bot, 0, 0, 12.8 * spdMult, dt, false);
         } else {
-          // Yakında görünür saklanan var mı?
           let seenTarget = null;
           let bestD = 999;
           for (const h of room.players.values()) {
@@ -441,27 +488,35 @@ function updateSmartBots(room, seeker, dt) {
             }
           }
 
-          if (seenTarget && bot.ai.spotCooldown <= 0) {
-            // Bot isim söyler (%14 ihtimalle başka saklananla karıştırabilir)
-            const aliveHiders = Array.from(room.players.values()).filter(p => p.role === 'hider' && !p.safe);
-            let guessed = seenTarget;
-            if (aliveHiders.length > 1 && Math.random() < 0.14) {
-              const others = aliveHiders.filter(p => p.id !== seenTarget.id);
-              guessed = others[Math.floor(Math.random() * others.length)];
+          if (seenTarget) {
+            // Bot ebe açıkta yakalarsa taş fırlatıp düşürmeyi dener
+            if (!seenTarget.hidden && seenTarget.knockedTimer <= 0 && bestD > 4.5 && bestD < 17 && bot.throwCooldown <= 0) {
+              const aim = Math.atan2(seenTarget.x - bot.x, seenTarget.z - bot.z);
+              bot.rotY = aim;
+              fireStoneProjectile(room, bot, aim);
+              bot.throwCooldown = 6.5;
             }
-            room.pendingClaims.push({
-              actualTargetId: seenTarget.id,
-              actualName: seenTarget.name,
-              guessedId: guessed.id,
-              guessedName: guessed.name
-            });
-            seenTarget.spotted = true;
-            bot.ai.spotCooldown = 2.5;
-            broadcast(room, { type: 'fx', fx: 'spot', x: seenTarget.x, z: seenTarget.z });
-            broadcast(room, {
-              type: 'system',
-              text: `👀 ${bot.name}: "${guessed.name}, seni gördüm!" — SOBE YARIŞI BAŞLADI!`
-            });
+            if (bot.ai.spotCooldown <= 0) {
+              const aliveHiders = Array.from(room.players.values()).filter(p => p.role === 'hider' && !p.safe);
+              let guessed = seenTarget;
+              if (aliveHiders.length > 1 && Math.random() < 0.14) {
+                const others = aliveHiders.filter(p => p.id !== seenTarget.id);
+                guessed = others[Math.floor(Math.random() * others.length)];
+              }
+              room.pendingClaims.push({
+                actualTargetId: seenTarget.id,
+                actualName: seenTarget.name,
+                guessedId: guessed.id,
+                guessedName: guessed.name
+              });
+              seenTarget.spotted = true;
+              bot.ai.spotCooldown = 2.5;
+              broadcast(room, { type: 'fx', fx: 'spot', x: seenTarget.x, z: seenTarget.z });
+              broadcast(room, {
+                type: 'system',
+                text: `👀 ${bot.name}: "${guessed.name}, seni gördüm!" — SOBE YARIŞI BAŞLADI!`
+              });
+            }
           } else {
             const arrived = stepBotMovement(bot, bot.ai.targetX, bot.ai.targetZ, 10.6 * spdMult, dt, false);
             if (arrived) {
@@ -494,10 +549,10 @@ wss.on('connection', (ws) => {
         isBot: false,
         name: String(msg.name || 'Oyuncu').slice(0, 14),
         color: Number(msg.color) || 0x2563eb,
-        gender: msg.gender === 'female' ? 'female' : 'male',
+        gender: ['male', 'female', 'walter', 'remy'].includes(msg.gender) ? msg.gender : 'male',
         outfit: ['street', 'tactical', 'formal', 'sport'].includes(msg.outfit) ? msg.outfit : 'street',
-        x: (Math.random() - 0.5) * 14,
-        z: 10 + Math.random() * 6,
+        x: (Math.random() - 0.5) * 12,
+        z: 9 + Math.random() * 5,
         rotY: 0,
         role: 'hider',
         hidden: false,
@@ -506,6 +561,9 @@ wss.on('connection', (ws) => {
         safe: false,
         invisTimer: 0,
         slowTimer: 0,
+        knockedTimer: 0,
+        throwCooldown: 0,
+        trapCooldown: 0,
         ufoTimer: 0,
         carTimer: 0,
         carModel: 0,
@@ -570,16 +628,17 @@ wss.on('connection', (ws) => {
         currentPlayer.z = 0;
         return;
       }
+      if (currentPlayer.knockedTimer > 0) return; // Yerdeyken hareket kabul edilmez
 
-      let nx = Math.max(-98, Math.min(98, Number(msg.x) || 0));
-      let nz = Math.max(-98, Math.min(98, Number(msg.z) || 0));
+      let nx = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, Number(msg.x) || 0));
+      let nz = Math.max(-MAP_LIMIT, Math.min(MAP_LIMIT, Number(msg.z) || 0));
 
       if (currentRoom.state === 'hiding' && currentPlayer.role === 'hider') {
         const d = Math.hypot(nx, nz);
-        if (d < 12.2) {
+        if (d < SOBE_NOCAMP_R) {
           const ang = d > 0.01 ? Math.atan2(nz, nx) : 0;
-          nx = Math.cos(ang) * 12.2;
-          nz = Math.sin(ang) * 12.2;
+          nx = Math.cos(ang) * SOBE_NOCAMP_R;
+          nz = Math.sin(ang) * SOBE_NOCAMP_R;
         }
       }
 
@@ -588,6 +647,56 @@ wss.on('connection', (ws) => {
       currentPlayer.rotY = Number(msg.rotY) || 0;
       currentPlayer.hidden = Boolean(msg.hidden);
       currentPlayer.crouched = Boolean(msg.crouched);
+      return;
+    }
+
+    // Ebe fırlatma mekaniği (Taş/Bola at -> Saklanan 3 sn yere düşer!)
+    if (msg.type === 'throw_stone') {
+      if (currentRoom.state !== 'seeking' || currentPlayer.role !== 'seeker') return;
+      if (currentPlayer.carTimer > 0 || currentPlayer.ufoTimer > 0 || currentPlayer.knockedTimer > 0) return;
+      if (currentPlayer.throwCooldown > 0) {
+        ws.send(JSON.stringify({ type: 'system', text: `⏳ Atış hazır değil (${Math.ceil(currentPlayer.throwCooldown)} sn)` }));
+        return;
+      }
+      fireStoneProjectile(currentRoom, currentPlayer, currentPlayer.rotY);
+      return;
+    }
+
+    // Pusu kurma mekaniği (Ebe: 3 pusu, Saklanan: 2 pusu; ücretsiz, 14 sn bekleme)
+    if (msg.type === 'place_trap') {
+      if (currentRoom.state !== 'seeking' && !(currentRoom.state === 'hiding' && currentPlayer.role === 'hider')) return;
+      if (currentPlayer.role === 'caught' || currentPlayer.safe || currentPlayer.carTimer > 0 || currentPlayer.ufoTimer > 0 || currentPlayer.knockedTimer > 0) return;
+      if (currentPlayer.trapCooldown > 0) {
+        ws.send(JSON.stringify({ type: 'system', text: `⏳ Yeni pusu için ${Math.ceil(currentPlayer.trapCooldown)} sn bekle!` }));
+        return;
+      }
+      if (Math.hypot(currentPlayer.x, currentPlayer.z) < 7.2) {
+        ws.send(JSON.stringify({ type: 'system', text: '🚫 Sobe noktasının tam içine pusu kuramazsın!' }));
+        return;
+      }
+      const team = currentPlayer.role === 'seeker' ? 'seeker' : 'hider';
+      const maxTraps = team === 'seeker' ? 3 : 2;
+      const ownTraps = currentRoom.traps.filter(t => t.ownerId === currentPlayer.id);
+      if (ownTraps.length >= maxTraps) {
+        const oldestId = ownTraps[0].id;
+        currentRoom.traps = currentRoom.traps.filter(t => t.id !== oldestId);
+      }
+      currentPlayer.trapCooldown = 14.0;
+      currentRoom.traps.push({
+        id: 'trp_' + (nextId++),
+        ownerId: currentPlayer.id,
+        ownerName: currentPlayer.name,
+        team,
+        x: currentPlayer.x,
+        z: currentPlayer.z,
+        armed: true,
+        rearmTimer: 0
+      });
+      broadcast(currentRoom, { type: 'fx', fx: 'trap_place', x: currentPlayer.x, z: currentPlayer.z });
+      ws.send(JSON.stringify({
+        type: 'system',
+        text: team === 'seeker' ? '🪤 Gizli pusu kurdun! Basan saklanan 3 sn yere düşecek!' : '🪤 Kaçış pususu kurdun! Ebe basarsa 2.5 sn yere düşecek!'
+      }));
       return;
     }
 
@@ -618,6 +727,7 @@ wss.on('connection', (ws) => {
       });
 
       actualTarget.spotted = true;
+      broadcast(currentRoom, { type: 'freeze', ids: [currentPlayer.id, actualTarget.id], ms: 4000 });
       broadcast(currentRoom, { type: 'fx', fx: 'spot', x: actualTarget.x, z: actualTarget.z });
       broadcast(currentRoom, {
         type: 'system',
@@ -627,7 +737,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'car_enter') {
-      if (currentPlayer.carTimer > 0 || currentPlayer.ufoTimer > 0 || currentPlayer.role === 'caught') return;
+      if (currentPlayer.carTimer > 0 || currentPlayer.ufoTimer > 0 || currentPlayer.role === 'caught' || currentPlayer.knockedTimer > 0) return;
       if (currentRoom.state === 'hiding' && currentPlayer.role === 'seeker') return;
       if (currentPlayer.coins < 80) {
         ws.send(JSON.stringify({ type: 'system', text: '❌ Araç sürmek için 80 Altın gerekli!' }));
@@ -681,12 +791,14 @@ wss.on('connection', (ws) => {
         currentPlayer.coins -= 30;
         currentRoom.projectiles.push({
           id: 'prj_' + (nextId++),
+          kind: 'ice',
           ownerId: currentPlayer.id,
           x: currentPlayer.x + Math.sin(currentPlayer.rotY) * 1.1,
           z: currentPlayer.z + Math.cos(currentPlayer.rotY) * 1.1,
           vx: Math.sin(currentPlayer.rotY) * 30,
           vz: Math.cos(currentPlayer.rotY) * 30,
-          life: 1.5
+          life: 1.4,
+          maxLife: 1.4
         });
         broadcast(currentRoom, { type: 'fx', fx: 'shoot', x: currentPlayer.x, z: currentPlayer.z });
       } else if (pwr === 'smoke' && currentPlayer.coins >= 25) {
@@ -758,15 +870,15 @@ setInterval(() => {
 
       if (room.state === 'hiding' && room.timer <= 0) {
         room.state = 'seeking';
-        room.timer = 180;
+        room.timer = 150;
         broadcast(room, { type: 'fx', fx: 'start_seek', x: 0, z: 0 });
         broadcast(room, {
           type: 'announce',
           title: 'ÖNÜM, ARKAM, SAĞIM, SOLUM SOBE!',
-          sub: 'Saklanmayan ebe! Arama başladı!',
+          sub: 'Saklanmayan ebe! Pusulara dikkat, arama başladı!',
           style: 'sobe'
         });
-        broadcast(room, { type: 'system', text: '📢 Önüm, arkam, sağım, solum sobe, saklanmayan ebe! Arama başladı!' });
+        broadcast(room, { type: 'system', text: '📢 Önüm, arkam, sağım, solum sobe! [Q / Sağ Tık] Taş At, [T] Pusu Kur!' });
       }
     }
 
@@ -775,6 +887,9 @@ setInterval(() => {
       if (p.role === 'seeker') seeker = p;
       if (p.invisTimer > 0) p.invisTimer = Math.max(0, p.invisTimer - dt);
       if (p.slowTimer > 0) p.slowTimer = Math.max(0, p.slowTimer - dt);
+      if (p.knockedTimer > 0) p.knockedTimer = Math.max(0, p.knockedTimer - dt);
+      if (p.throwCooldown > 0) p.throwCooldown = Math.max(0, p.throwCooldown - dt);
+      if (p.trapCooldown > 0) p.trapCooldown = Math.max(0, p.trapCooldown - dt);
       if (p.ufoTimer > 0) p.ufoTimer = Math.max(0, p.ufoTimer - dt);
       if (p.carTimer > 0) {
         p.carTimer = Math.max(0, p.carTimer - dt);
@@ -800,8 +915,8 @@ setInterval(() => {
         d.moving = spd > 0.1;
         if (d.moving) d.rotY = a;
       }
-      d.x = Math.max(-92, Math.min(92, d.x + d.vx * dt));
-      d.z = Math.max(-92, Math.min(92, d.z + d.vz * dt));
+      d.x = Math.max(-MAP_LIMIT + 2, Math.min(MAP_LIMIT - 2, d.x + d.vx * dt));
+      d.z = Math.max(-MAP_LIMIT + 2, Math.min(MAP_LIMIT - 2, d.z + d.vz * dt));
       if (d.timer <= 0) room.decoys.splice(i, 1);
     }
 
@@ -810,24 +925,81 @@ setInterval(() => {
       if (room.smokes[i].timer <= 0) room.smokes.splice(i, 1);
     }
 
+    // Mermiler (Buz Silahı & Ebenin Fırlattığı Taş/Bola)
     for (let i = room.projectiles.length - 1; i >= 0; i--) {
       const pr = room.projectiles[i];
       pr.life -= dt;
       pr.x += pr.vx * dt;
       pr.z += pr.vz * dt;
       let hit = false;
-      for (const p of room.players.values()) {
-        if (p.id === pr.ownerId || p.role === 'caught') continue;
-        if (Math.hypot(p.x - pr.x, p.z - pr.z) < 1.6) {
-          p.slowTimer = 5;
-          broadcast(room, { type: 'fx', fx: 'slow_hit', x: p.x, z: p.z });
-          broadcast(room, { type: 'system', text: `❄️ ${p.name} buz silahıyla yavaşlatıldı!` });
-          hit = true;
-          break;
+
+      if (hitsObstacle(pr.x, pr.z, 0.2)) {
+        hit = true;
+      } else {
+        for (const p of room.players.values()) {
+          if (p.id === pr.ownerId || p.role === 'caught' || p.safe) continue;
+          if (pr.kind === 'stone' && p.role !== 'hider') continue;
+          if (Math.hypot(p.x - pr.x, p.z - pr.z) < 1.55) {
+            if (pr.kind === 'stone') {
+              p.knockedTimer = 3.0;
+              p.hidden = false;
+              p.crouched = false;
+              releaseCarIfDriving(room, p);
+              broadcast(room, { type: 'fx', fx: 'knockdown', x: p.x, z: p.z });
+              broadcast(room, { type: 'system', text: `🪨 ${pr.ownerName || 'Ebe'}, ${p.name}'ı vurup yere düşürdü! (3 sn)` });
+            } else {
+              p.slowTimer = 5;
+              broadcast(room, { type: 'fx', fx: 'slow_hit', x: p.x, z: p.z });
+              broadcast(room, { type: 'system', text: `❄️ ${p.name} buz silahıyla yavaşlatıldı!` });
+            }
+            hit = true;
+            break;
+          }
         }
       }
-      if (hit || pr.life <= 0 || Math.abs(pr.x) > 98 || Math.abs(pr.z) > 98) {
+
+      if (hit || pr.life <= 0 || Math.abs(pr.x) > MAP_LIMIT || Math.abs(pr.z) > MAP_LIMIT) {
         room.projectiles.splice(i, 1);
+      }
+    }
+
+    // Pusu / Tuzak Kontrolü
+    if (room.state === 'seeking') {
+      for (let i = room.traps.length - 1; i >= 0; i--) {
+        const tr = room.traps[i];
+        if (!tr.armed) {
+          tr.rearmTimer -= dt;
+          if (tr.rearmTimer <= 0) tr.armed = true;
+          continue;
+        }
+        for (const p of room.players.values()) {
+          if (p.role === 'caught' || p.safe || p.invisTimer > 0 || p.ufoTimer > 0 || p.knockedTimer > 0) continue;
+          const isValidVictim =
+            (tr.team === 'map' && p.role === 'hider') ||
+            (tr.team === 'seeker' && p.role === 'hider') ||
+            (tr.team === 'hider' && p.role === 'seeker' && p.carTimer <= 0);
+          if (!isValidVictim) continue;
+
+          if (Math.hypot(p.x - tr.x, p.z - tr.z) < 1.65) {
+            p.knockedTimer = tr.team === 'hider' ? 2.5 : (tr.team === 'map' ? 2.6 : 3.0);
+            p.hidden = false;
+            p.crouched = false;
+            releaseCarIfDriving(room, p);
+            broadcast(room, { type: 'fx', fx: 'trap_snap', x: p.x, z: p.z });
+            if (tr.team === 'map') {
+              tr.armed = false;
+              tr.rearmTimer = 18;
+              broadcast(room, { type: 'system', text: `🪤 ${p.name} gizli harita pususuna düştü!` });
+            } else if (tr.team === 'seeker') {
+              room.traps.splice(i, 1);
+              broadcast(room, { type: 'system', text: `🪤 ${p.name}, ${tr.ownerName}'in pususuna düştü! (3 sn)` });
+            } else {
+              room.traps.splice(i, 1);
+              broadcast(room, { type: 'system', text: `🪤 Ebe ${p.name}, ${tr.ownerName}'in kaçış pususuna takılıp düştü!` });
+            }
+            break;
+          }
+        }
       }
     }
 
@@ -835,8 +1007,8 @@ setInterval(() => {
       let roundReset = false;
 
       for (const p of room.players.values()) {
-        if (p.role === 'hider' && !p.safe) {
-          if (Math.hypot(p.x, p.z) < 5.5) {
+        if (p.role === 'hider' && !p.safe && p.knockedTimer <= 0) {
+          if (Math.hypot(p.x, p.z) < 5.2) {
             p.safe = true;
             p.spotted = false;
             p.crouched = false;
@@ -850,7 +1022,7 @@ setInterval(() => {
         }
       }
 
-      if (seeker.ufoTimer <= 0 && seeker.carTimer <= 0) {
+      if (seeker.ufoTimer <= 0 && seeker.carTimer <= 0 && seeker.knockedTimer <= 0) {
         const fwdX = Math.sin(seeker.rotY), fwdZ = Math.cos(seeker.rotY);
         for (const p of room.players.values()) {
           if (p.role !== 'hider' || p.safe || p.invisTimer > 0) continue;
@@ -858,10 +1030,11 @@ setInterval(() => {
           const dist = Math.hypot(dx, dz);
           if (dist <= 2.5) {
             const dot = dist > 0.01 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-            if (dot >= 0.25 || dist <= 1.35) {
+            if (dot >= 0.25 || dist <= 1.35 || p.knockedTimer > 0) {
               p.role = 'caught';
               p.spotted = false;
               p.crouched = false;
+              p.knockedTimer = 0;
               p.stats.roundCaught = true;
               releaseCarIfDriving(room, p);
               room.caughtOrder.push(p.id);
@@ -880,7 +1053,7 @@ setInterval(() => {
         }
       }
 
-      if (room.pendingClaims.length > 0 && Math.hypot(seeker.x, seeker.z) < 5.5) {
+      if (room.pendingClaims.length > 0 && seeker.knockedTimer <= 0 && Math.hypot(seeker.x, seeker.z) < 5.2) {
         const wrongClaim = room.pendingClaims.find(c => c.actualTargetId !== c.guessedId);
         if (wrongClaim) {
           seeker.stats.canak++;
@@ -905,6 +1078,7 @@ setInterval(() => {
               target.role = 'caught';
               target.spotted = false;
               target.crouched = false;
+              target.knockedTimer = 0;
               target.stats.roundCaught = true;
               releaseCarIfDriving(room, target);
               room.caughtOrder.push(target.id);
@@ -957,6 +1131,10 @@ setInterval(() => {
         safe: p.safe,
         invis: p.invisTimer > 0,
         slowed: p.slowTimer > 0,
+        knocked: p.knockedTimer > 0,
+        knockedLeft: Math.ceil(p.knockedTimer),
+        throwCd: Math.ceil(p.throwCooldown),
+        trapCd: Math.ceil(p.trapCooldown),
         ufo: p.ufoTimer > 0,
         car: p.carTimer > 0,
         carModel: p.carModel,
@@ -970,7 +1148,21 @@ setInterval(() => {
         x: d.x, z: d.z, rotY: d.rotY, moving: d.moving
       })),
       smokes: room.smokes.map(s => ({ id: s.id, x: s.x, z: s.z })),
-      projectiles: room.projectiles.map(pr => ({ id: pr.id, x: pr.x, z: pr.z }))
+      projectiles: room.projectiles.map(pr => ({
+        id: pr.id,
+        kind: pr.kind || 'ice',
+        x: pr.x,
+        z: pr.z,
+        t: pr.maxLife ? 1 - (pr.life / pr.maxLife) : 0.5
+      })),
+      traps: room.traps.map(tr => ({
+        id: tr.id,
+        ownerId: tr.ownerId,
+        team: tr.team,
+        x: tr.x,
+        z: tr.z,
+        armed: tr.armed
+      }))
     };
     broadcast(room, statePayload);
   }

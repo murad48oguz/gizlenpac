@@ -244,7 +244,7 @@ function loadPolyHavenPBR(name, rx = 1, ry = 1) {
 // --- POLY HAVEN GERÇEK 3D MODEL (.gltf) YÜKLEYİCİ ---
 const gltfLoader = new THREE.GLTFLoader();
 const dracoLoader = new THREE.DRACOLoader();
-dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.4.1/');
+dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
 gltfLoader.setDRACOLoader(dracoLoader);
 
 const customGLBCache = {};

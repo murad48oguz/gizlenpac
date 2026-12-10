@@ -1,0 +1,42 @@
+newmtl Can_skin
+Kd 0.788 0.561 0.400
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Can_hair
+Kd 0.082 0.082 0.082
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Can_top
+Kd 0.851 0.227 0.227
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Can_bottom
+Kd 0.231 0.231 0.231
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Can_shoes
+Kd 0.067 0.067 0.067
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Can_accent
+Kd 1.000 0.824 0.247
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+
+newmtl Can_eye
+Kd 0.067 0.067 0.067
+Ka 0.2 0.2 0.2
+Ks 0 0 0
+d 1
+

@@ -18,3 +18,6 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
     return this;
   };
 }
+
+// Dokunmatik joystick ekseni (x: sağ +, y: aşağı +). main.js hareket kodu bunu klavyeyle birlikte okur; dokunmatik olmayan cihazda hep 0.
+const touchAxis = { x: 0, y: 0 };
