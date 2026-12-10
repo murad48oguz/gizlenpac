@@ -1,3 +1,4 @@
+// getDrivenCarMeta v6
 let lastTime = performance.now(), lastNetSend = 0, lastTrail = 0;
 let anySpotted = false, localKnockBlend = 0;
 
@@ -76,18 +77,37 @@ function updateCamera(dt, now, isMovingLocally, specTarget) {
     camera.position.y += (48 - camera.position.y) * 5 * dt;
     camera.position.z += ((myState.z + 28) - camera.position.z) * 6 * dt;
     camera.lookAt(myState.x, 0, myState.z);
-  } else if (isFirstPerson && myState.car) {
-    const isTallTruck = (myState.carModel === 1 || myState.carModel === 3);
-    const camY = isTallTruck ? 2.35 : 2.08;
-    const fwdOffset = isTallTruck ? 0.55 : 0.25;
-    const camX = myState.x + Math.sin(myState.rotY) * fwdOffset;
-    const camZ = myState.z + Math.cos(myState.rotY) * fwdOffset;
-    camera.position.set(camX, camY, camZ);
-    camera.lookAt(
-      camX + Math.sin(myState.rotY) * 14,
-      camY - 0.62,
-      camZ + Math.cos(myState.rotY) * 14
-    );
+  } else if (myState.car) {
+    const _cNames = ['car.glb', 'car2.glb', 'car3.glb', 'car4.glb', 'car5.glb'];
+    const _cUrl = ASSET_BASE + '/assets/models/' + _cNames[(myState.carModel || 0) % _cNames.length];
+    const carMeta = (typeof customGLBMeta !== 'undefined' && customGLBMeta[_cUrl]) || { height: 1.65, length: 4.8 };
+    if (isFirstPerson) {
+      // Camın ve tavanın tam üstünde açık yol görüşü (hiçbir araçta cam yolu kapatmaz)
+      const camY = Math.max(1.95, carMeta.height + 0.32);
+      const fwdOffset = Math.min(1.65, carMeta.length * 0.26);
+      const camX = myState.x + Math.sin(myState.rotY) * fwdOffset;
+      const camZ = myState.z + Math.cos(myState.rotY) * fwdOffset;
+      camera.position.set(camX, camY, camZ);
+      camera.lookAt(
+        camX + Math.sin(myState.rotY) * 18,
+        camY - 0.58,
+        camZ + Math.cos(myState.rotY) * 18
+      );
+    } else {
+      // Yukarıdan modda araca binince yumuşak 3. şahıs arkadan takip kamerası (Tesla & tüm araçlar)
+      const chaseDist = Math.max(10.5, carMeta.length * 2.15);
+      const chaseH = Math.max(6.0, carMeta.length * 1.15);
+      const tx = myState.x - Math.sin(myState.rotY) * chaseDist;
+      const tz = myState.z - Math.cos(myState.rotY) * chaseDist;
+      camera.position.x += (tx - camera.position.x) * 6.5 * dt;
+      camera.position.y += (chaseH - camera.position.y) * 5.5 * dt;
+      camera.position.z += (tz - camera.position.z) * 6.5 * dt;
+      camera.lookAt(
+        myState.x + Math.sin(myState.rotY) * 4.5,
+        1.1,
+        myState.z + Math.cos(myState.rotY) * 4.5
+      );
+    }
   } else if (isFirstPerson) {
     const bob = (isMovingLocally && !myState.knocked) ? Math.sin(now * 0.015) * (myState.crouched ? 0.035 : 0.07) : 0;
     const standH = 1.84 - localCrouchBlend * 0.66;
@@ -133,6 +153,22 @@ function animate(now) {
   let isMovingLocally = false;
   const isSpectateFollow = (gameState === 'seeking' && myState.role === 'caught' && spectateMode === 'follow');
   localKnockBlend += ((myState.knocked ? 1 : 0) - localKnockBlend) * Math.min(1, 10 * dt);
+  // Araç tavanı destek yüksekliği ve yerçekimi (dururken de arabadan düşüş/iniş çalışsın)
+  if (myId) {
+    if (myState.car || myState.ufo || myState.role === 'caught') {
+      currentSupportY = 0; jumpHeight = 0; jumpVel = 0;
+    } else {
+      currentSupportY = getSupportHeight(myState.x, myState.z, jumpHeight);
+      if (jumpVel !== 0 || jumpHeight > currentSupportY) {
+        jumpHeight += jumpVel * dt;
+        jumpVel -= 22.5 * dt;
+        if (jumpHeight <= currentSupportY) {
+          jumpHeight = currentSupportY;
+          jumpVel = 0;
+        }
+      }
+    }
+  }
   const canMove = myId && !(gameState === 'hiding' && myState.role === 'seeker') && !isSpectateFollow && !isFrozen() && !myState.knocked;
 
   // Yakındaki park edilmiş arabayı kontrol et
@@ -146,24 +182,29 @@ function animate(now) {
   }
 
   if (canMove && myState.car) {
-    const accel = (keys['KeyW'] || keys['ArrowUp'] || touchAxis.y < -0.3) ? 26 : ((keys['KeyS'] || keys['ArrowDown'] || touchAxis.y > 0.3) ? -18 : 0);
-    if (accel !== 0) carSpeed += accel * dt;
-    else carSpeed *= Math.pow(0.08, dt);
-    carSpeed = Math.max(-10, Math.min(24, carSpeed));
+    const fwdKey = keys['KeyW'] || keys['ArrowUp'] || touchAxis.y < -0.25;
+    const revKey = keys['KeyS'] || keys['ArrowDown'] || touchAxis.y > 0.25;
+    if (fwdKey) carSpeed += (carSpeed < 0 ? 38 : 24) * dt;
+    else if (revKey) carSpeed -= (carSpeed > 0 ? 38 : 16) * dt;
+    else carSpeed *= Math.pow(0.06, dt);
+    carSpeed = Math.max(-10, Math.min(22, carSpeed));
 
-    if (Math.abs(carSpeed) > 0.4) {
+    if (Math.abs(carSpeed) > 0.2) {
       isMovingLocally = true;
       const steerDir = carSpeed >= 0 ? 1 : -1;
-      if (keys['KeyA'] || keys['ArrowLeft'] || touchAxis.x < -0.3) myState.rotY += 2.4 * dt * steerDir;
-      if (keys['KeyD'] || keys['ArrowRight'] || touchAxis.x > 0.3) myState.rotY -= 2.4 * dt * steerDir;
+      const steerFactor = Math.min(1, Math.abs(carSpeed) / 6) * 2.15;
+      const steerLeft = keys['KeyA'] || keys['ArrowLeft'] || touchAxis.x < -0.25;
+      const steerRight = keys['KeyD'] || keys['ArrowRight'] || touchAxis.x > 0.25;
+      if (steerLeft) myState.rotY += steerFactor * dt * steerDir;
+      if (steerRight) myState.rotY -= steerFactor * dt * steerDir;
       if (isFirstPerson) fpsYaw = myState.rotY;
 
       const nx = myState.x + Math.sin(myState.rotY) * carSpeed * dt;
       const nz = myState.z + Math.cos(myState.rotY) * carSpeed * dt;
-      const res = resolveCollisions(nx, nz, 1.35);
-      if (Math.hypot(res.x - nx, res.z - nz) > 0.15) carSpeed *= 0.35;
-      myState.x = Math.max(-55.5, Math.min(55.5, res.x));
-      myState.z = Math.max(-55.5, Math.min(55.5, res.z));
+      const res = resolveCollisions(nx, nz, 1.25, 0);
+      if (Math.hypot(res.x - nx, res.z - nz) > 0.12) carSpeed *= 0.45;
+      myState.x = Math.max(-55.2, Math.min(55.2, res.x));
+      myState.z = Math.max(-55.2, Math.min(55.2, res.z));
     }
     myState.hidden = false;
     if (ws && ws.readyState === WebSocket.OPEN && now - lastNetSend > 50) {
@@ -191,7 +232,7 @@ function animate(now) {
       dx += touchAxis.x; dz += touchAxis.y;
     }
 
-    myState.crouched = !myState.car && !myState.ufo && jumpHeight <= 0.01 && (crouchToggle || keys['ControlLeft'] || keys['ControlRight']);
+    myState.crouched = !myState.car && !myState.ufo && Math.abs(jumpHeight - currentSupportY) <= 0.08 && (crouchToggle || keys['ControlLeft'] || keys['ControlRight']);
     localCrouchBlend += ((myState.crouched ? 1 : 0) - localCrouchBlend) * Math.min(1, 14 * dt);
 
     if (dx !== 0 || dz !== 0) {
@@ -215,7 +256,7 @@ function animate(now) {
       if (myState.role === 'caught' || myState.ufo) {
         myState.x = Math.max(-56.5, Math.min(56.5, nextX)); myState.z = Math.max(-56.5, Math.min(56.5, nextZ));
       } else {
-        const res = resolveCollisions(nextX, nextZ);
+        const res = resolveCollisions(nextX, nextZ, 0.55, jumpHeight);
         myState.x = Math.max(-56.5, Math.min(56.5, res.x));
         myState.z = Math.max(-56.5, Math.min(56.5, res.z));
         hidingTooCloseToSobe = false;
@@ -240,7 +281,7 @@ function animate(now) {
     myState.hidden = !myState.ufo && hideSpots.some(b => Math.hypot(myState.x - b.x, myState.z - b.z) < b.radius * 0.92);
 
     if (ws && ws.readyState === WebSocket.OPEN && now - lastNetSend > 50) {
-      ws.send(JSON.stringify({ type: 'move', x: myState.x, z: myState.z, rotY: myState.rotY, hidden: myState.hidden, crouched: myState.crouched }));
+      ws.send(JSON.stringify({ type: 'move', x: myState.x, y: Number(jumpHeight.toFixed(2)), z: myState.z, rotY: myState.rotY, hidden: myState.hidden, crouched: myState.crouched }));
       lastNetSend = now;
     }
   }
@@ -264,14 +305,7 @@ function animate(now) {
   for (const [id, e] of remotePlayers.entries()) {
     const m = e.meshObj;
     const moving = id === myId ? isMovingLocally : e.moving;
-    if (id === myId) {
-      if (jumpVel !== 0 || jumpHeight > 0) {
-        jumpHeight += jumpVel * dt;
-        jumpVel -= 22.5 * dt;
-        if (jumpHeight <= 0) { jumpHeight = 0; jumpVel = 0; }
-      }
-    }
-    const targetY = e.ufo ? 15.5 : (id === myId ? jumpHeight : 0);
+    const targetY = e.ufo ? 15.5 : (id === myId ? jumpHeight : (e.targetY || 0));
 
     if (id === myId) { m.group.position.x = myState.x; m.group.position.z = myState.z; m.group.rotation.y = myState.rotY; }
     else {
@@ -279,7 +313,8 @@ function animate(now) {
       m.group.position.z += (e.targetZ - m.group.position.z) * 14 * dt;
       m.group.rotation.y = e.targetRotY;
     }
-    m.group.position.y += (targetY - m.group.position.y) * 6 * dt;
+    if (id === myId && !e.ufo) m.group.position.y = targetY;
+    else m.group.position.y += (targetY - m.group.position.y) * (e.ufo ? 6 : 14) * dt;
     const isCrouched = id === myId ? myState.crouched : Boolean(e.crouched);
     const isKnocked = id === myId ? myState.knocked : Boolean(e.knocked);
     m.knockBlend = m.knockBlend || 0;
@@ -431,7 +466,7 @@ function animate(now) {
 
     // Kural 6: Arama aşamasında saklananların isim etiketleri ebeye gizlenir
     const hideLabelFromSeeker = (gameState === 'seeking' && myState.role === 'seeker' && id !== myId && e.role === 'hider' && !e.safe && !isBotEntity(id, e));
-    m.label.visible = !(id === myId && isFirstPerson && myState.car) && !hideLabelFromSeeker;
+    m.label.visible = !(id === myId && myState.car) && !hideLabelFromSeeker;
     m.group.visible = visible;
     if (m.seekerDot) {
       // Ebenin başının üstünde kırmızı nokta (herkes ebeyi uzaktan tanır)

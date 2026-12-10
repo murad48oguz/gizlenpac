@@ -248,7 +248,9 @@ dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5
 gltfLoader.setDRACOLoader(dracoLoader);
 
 const customGLBCache = {};
+const customGLBMeta = {};
 const customGLBQueue = {};
+const CAR_ROT_OVERRIDES = { 'car5.glb': 0 }; // Tesla ters bakarsa Math.PI yap
 
 function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj, onLoaded = null) {
   const url = ASSET_BASE + '/assets/models/' + filename;
@@ -260,7 +262,15 @@ function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj,
     if (fallbackObj) {
       fallbackObj.visible = false;
       const _pc = parkedCars.find(p => p.mesh === fallbackObj);
-      if (_pc) _pc.loadedClone = clone;
+      if (_pc) {
+        _pc.loadedClone = clone;
+        const meta = customGLBMeta[url];
+        if (meta && _pc.col) {
+          _pc.col.hw = Math.max(0.95, meta.width * 0.46);
+          _pc.col.hd = Math.max(1.85, meta.length * 0.46);
+          _pc.col.topY = Math.min(1.9, Math.max(1.05, meta.height * 0.9));
+        }
+      }
     }
     if (onLoaded) onLoaded(clone);
   };
@@ -278,13 +288,22 @@ function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj,
           n.receiveShadow = true;
         }
       });
-      const box = new THREE.Box3().setFromObject(root);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
+      const isCarModel = filename.startsWith('car');
+      let box = new THREE.Box3().setFromObject(root);
+      let size = new THREE.Vector3();
+      let center = new THREE.Vector3();
+      box.getSize(size);
+      if (isCarModel && size.x > size.z * 1.15) {
+        root.rotation.y += Math.PI / 2;
+      }
+      if (isCarModel && CAR_ROT_OVERRIDES[filename]) {
+        root.rotation.y += CAR_ROT_OVERRIDES[filename];
+      }
+      root.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(root);
       box.getSize(size);
       box.getCenter(center);
 
-      // X ve Z ekseninde ortala, tabanı y=0'a oturt
       root.position.x -= center.x;
       root.position.z -= center.z;
       root.position.y -= box.min.y;
@@ -296,6 +315,11 @@ function placeCustomGLB(filename, targetSize, fitAxis, x, z, angle, fallbackObj,
       wrapper.add(root);
       wrapper.scale.setScalar(scale);
 
+      customGLBMeta[url] = {
+        width: size.x * scale,
+        height: size.y * scale,
+        length: size.z * scale
+      };
       customGLBCache[url] = wrapper;
       customGLBQueue[url].forEach(fn => fn(wrapper));
       customGLBQueue[url] = [];

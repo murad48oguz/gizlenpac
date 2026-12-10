@@ -104,7 +104,7 @@ document.addEventListener('mousemove', (e) => {
 
 let ws = null, myId = null;
 let myState = { x: 0, z: 8, rotY: 0, role: 'hider', hidden: false, crouched: false, spotted: false, safe: false, invis: false, slowed: false, knocked: false, knockedLeft: 0, throwCd: 0, trapCd: 0, ufo: false, car: false, carModel: 0, coins: 500 };
-let carSpeed = 0, nearCar = null, activeDrivenCar = null, jumpVel = 0, jumpHeight = 0;
+let carSpeed = 0, nearCar = null, activeDrivenCar = null, jumpVel = 0, jumpHeight = 0, currentSupportY = 0, heartbeatTimer = null;
 let gameState = 'lobby', isNight = false, stamina = 100, isExhausted = false, spotCandidate = null;
 let latestStatePlayers = [], nameGuessTargetId = null, nameGuessOptions = [], hidingTooCloseToSobe = false, lastTopDownAimAt = 0;
 const raycaster = new THREE.Raycaster();
@@ -187,10 +187,10 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyT' && !e.repeat && myId) {
     window.placeTrap();
   }
-  if (e.code === 'Space' && !e.repeat && myId && !myState.car && !myState.ufo && jumpHeight <= 0.01 && !isFrozen() && !myState.knocked) {
+  if (e.code === 'Space' && !e.repeat && myId && !myState.car && !myState.ufo && jumpHeight <= currentSupportY + 0.08 && !isFrozen() && !myState.knocked) {
     crouchToggle = false;
     myState.crouched = false;
-    jumpVel = 8.4;
+    jumpVel = 9.6;
   }
   if (e.code === 'Digit1') window.usePower('invis');
   if (e.code === 'Digit2') window.usePower('decoy');
@@ -282,9 +282,14 @@ function connectWS() {
     reconnectAttempts = 0;
     hideConnBanner();
     sock.send(JSON.stringify(joinParams));
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = setInterval(() => {
+      if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'heartbeat' }));
+    }, 4000);
   };
   sock.onerror = () => {};
   sock.onclose = () => {
+    clearInterval(heartbeatTimer);
     if (sock !== ws || !joinParams) return;
     if (reconnectAttempts >= 8) { showConnBanner('❌ Bağlantı koptu. Lütfen sayfayı yenile.', true); return; }
     reconnectAttempts++;
@@ -410,7 +415,7 @@ function handleStateMessage(data) {
           else blind.style.display = 'none';
         } else {
           e.moving = Math.hypot(p.x - e.targetX, p.z - e.targetZ) > 0.05;
-          e.targetX = p.x; e.targetZ = p.z; e.targetRotY = p.rotY;
+          e.targetX = p.x; e.targetY = Number(p.y) || 0; e.targetZ = p.z; e.targetRotY = p.rotY;
         }
       });
       for (const [id, e] of remotePlayers.entries()) {
@@ -499,6 +504,7 @@ document.getElementById('start-btn').onclick = () => { if (ws) ws.send(JSON.stri
 function setParkedCarVisible(pc, vis) {
   if (!pc) return;
   pc.hidden = !vis;
+  if (pc.col) pc.col.disabled = !vis;
   if (pc.loadedClone) pc.loadedClone.visible = vis;
   if (!pc.loadedClone && pc.mesh) pc.mesh.visible = vis;
 }
@@ -782,9 +788,25 @@ function updateSpectatorBar(target) {
   }
 }
 
-function resolveCollisions(x, z, radius = 0.55) {
+function getSupportHeight(x, z, curY) {
+  let top = 0;
+  for (const c of colliders) {
+    if (!c.isCar || c.disabled) continue;
+    const dx = x - c.cx, dz = z - c.cz, cos = Math.cos(c.angle), sin = Math.sin(c.angle);
+    const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+    if (Math.abs(lx) <= c.hw + 0.32 && Math.abs(lz) <= c.hd + 0.32) {
+      const roof = c.topY || 1.55;
+      if (curY >= roof - 0.55 && roof > top) top = roof;
+    }
+  }
+  return top;
+}
+
+function resolveCollisions(x, z, radius = 0.55, playerY = 0) {
   let nx = x, nz = z;
   for (const c of colliders) {
+    if (c.disabled) continue;
+    if (c.isCar && playerY >= (c.topY || 1.55) - 0.55) continue;
     const dx = nx - c.cx, dz = nz - c.cz, cos = Math.cos(c.angle), sin = Math.sin(c.angle);
     const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
     const clx = Math.max(-c.hw, Math.min(lx, c.hw)), clz = Math.max(-c.hd, Math.min(lz, c.hd));
@@ -797,6 +819,14 @@ function resolveCollisions(x, z, radius = 0.55) {
   }
   return { x: nx, z: nz };
 }
+
+window.addEventListener('pagehide', () => {
+  try {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'leave' }));
+    }
+  } catch {}
+});
 
 const mapCanvas = document.getElementById('minimap'), mapCtx = mapCanvas.getContext('2d');
 function drawMinimap(now) {

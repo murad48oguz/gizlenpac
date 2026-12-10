@@ -268,8 +268,8 @@ function addCar(x, z, color, angle) {
   const _cars = ['car.glb', 'car2.glb', 'car3.glb', 'car4.glb', 'car5.glb'];
   window._ci = window._ci || 0;
   const _mIdx = window._ci++ % _cars.length;
-  placeCustomGLB(_cars[_mIdx], _cars[_mIdx] === 'car5.glb' ? 7.2 : 4.8, 'maxXZ', x, z, angle, g);
-  const _colRef = { cx: x, cz: z, hw: 1.12, hd: 2.38, angle };
+  placeCustomGLB(_cars[_mIdx], _cars[_mIdx] === 'car5.glb' ? 5.4 : 4.8, 'maxXZ', x, z, angle, g);
+  const _colRef = { cx: x, cz: z, hw: 1.12, hd: 2.38, angle, isCar: true, topY: 1.55, disabled: false };
   colliders.push(_colRef);
   parkedCars.push({ x, z, rotY: angle, modelIdx: _mIdx, mesh: g, col: _colRef, hidden: false });
 }
