@@ -182,8 +182,9 @@ function animate(now) {
   }
 
   if (canMove && myState.car) {
-    const fwdKey = keys['KeyW'] || keys['ArrowUp'] || touchAxis.y < -0.25;
-    const revKey = keys['KeyS'] || keys['ArrowDown'] || touchAxis.y > 0.25;
+    const tCar = window.touchCar || { gas: false, brake: false };
+    const fwdKey = keys['KeyW'] || keys['ArrowUp'] || tCar.gas || (!tCar.brake && touchAxis.y < -0.35);
+    const revKey = keys['KeyS'] || keys['ArrowDown'] || tCar.brake || (!tCar.gas && touchAxis.y > 0.35);
     if (fwdKey) carSpeed += (carSpeed < 0 ? 38 : 24) * dt;
     else if (revKey) carSpeed -= (carSpeed > 0 ? 38 : 16) * dt;
     else carSpeed *= Math.pow(0.06, dt);
@@ -193,10 +194,12 @@ function animate(now) {
       isMovingLocally = true;
       const steerDir = carSpeed >= 0 ? 1 : -1;
       const steerFactor = Math.min(1, Math.abs(carSpeed) / 6) * 2.15;
-      const steerLeft = keys['KeyA'] || keys['ArrowLeft'] || touchAxis.x < -0.25;
-      const steerRight = keys['KeyD'] || keys['ArrowRight'] || touchAxis.x > 0.25;
-      if (steerLeft) myState.rotY += steerFactor * dt * steerDir;
-      if (steerRight) myState.rotY -= steerFactor * dt * steerDir;
+      let steerInput = 0;
+      if (keys['KeyA'] || keys['ArrowLeft']) steerInput += 1;
+      if (keys['KeyD'] || keys['ArrowRight']) steerInput -= 1;
+      if (Math.abs(touchAxis.x) > 0.12) steerInput -= touchAxis.x;
+      steerInput = Math.max(-1, Math.min(1, steerInput));
+      if (steerInput !== 0) myState.rotY += steerInput * steerFactor * dt * steerDir;
       if (isFirstPerson) fpsYaw = myState.rotY;
 
       const nx = myState.x + Math.sin(myState.rotY) * carSpeed * dt;

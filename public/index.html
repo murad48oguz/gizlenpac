@@ -202,7 +202,7 @@
       #avatar-preview-wrap { height: 195px; }
     }
   </style>
-  <link rel="stylesheet" href="mobile.css?v=5.4" />
+  <link rel="stylesheet" href="mobile.css?v=6.0" />
 </head>
 <body>
   <div id="join-screen">
@@ -370,16 +370,13 @@
         <button id="help-close-btn" class="btn btn-dark" style="padding:5px 10px;">✕</button>
       </div>
       <div class="touch-help">
-        <b>📱 Mobil kontroller</b>
+        <b>📱 Mobil Kontroller</b>
         <ul>
-          <li><b>Sol joystick:</b> yürü</li>
-          <li><b>Zıpla / Koş (basılı tut) / Eğil:</b> sağdaki düğmeler</li>
-          <li><b>Araç:</b> arabanın yanında bin / in (80 🪙)</li>
-          <li><b>Skor:</b> basılı tutarken skor tablosu</li>
-          <li><b>Güçler:</b> ekranın altındaki çubuk</li>
-          <li><b>Ebe:</b> görünen oyuncuya dokun ya da SEÇ düğmesine bas; 1. şahısta + işaretini hedefe getirip SEÇ</li>
-          <li><b>1. şahıs:</b> ekranı sürükleyerek etrafa bak</li>
-          <li><b>Ebelenince:</b> ◀ İZLE / SEÇ ile oyuncu değiştir, HAYALET ile serbest kamera</li>
+          <li><b>Sol alan (Yüzer Joystick):</b> yürü, dışa yaslayınca otomatik koş</li>
+          <li><b>⬆️ Zıpla:</b> engellerin ve arabaların üstüne zıpla</li>
+          <li><b>🚗 Araç (Süresiz):</b> yanında <b>🚗 Bin</b> bas; solla direksiyon çevir, sağda <b>⛽ Gaz / 🛑 Geri</b> kullan, istediğin zaman <b>🚗 İn</b></li>
+          <li><b>🎒 Güçler & 🧰 Menü:</b> ekstra güçler, mağaza, ses, harita ve skor tek dokunuşla açılır</li>
+          <li><b>Ebe:</b> ekranı sürükleyerek bak, <b>🪨 At</b> ile düşür, <b>👀 SEÇ</b> ile ismini söyle</li>
         </ul>
       </div>
       <div class="help-grid">
@@ -412,27 +409,36 @@
   </div>
 
   <div id="touch-ui">
-    <div id="joy-zone"><div id="joy-knob"></div></div>
+    <div id="joy-pad">
+      <div id="joy-zone"><div id="joy-knob"></div></div>
+      <div id="joy-hint">⚡ KOŞ</div>
+    </div>
     <div id="touch-btns">
       <div class="tb-row">
         <button id="m-btn-spot" class="tb-spot" data-key="KeyE">👀 SEÇ</button>
         <button id="m-btn-car" class="tb-car" data-key="KeyG">🚗 Bin</button>
         <button id="m-btn-horn" class="tb-horn" data-key="KeyH">📢</button>
       </div>
-      <div class="tb-row">
-        <button id="m-btn-throw" class="tb-throw" data-key="KeyX">🪨 At</button>
-        <button id="m-btn-trap" class="tb-trap" data-key="KeyT">🪤 Pusu</button>
-        <button id="m-btn-powers" class="tb-powers" type="button">🎒 Güçler</button>
+      <div class="tb-row tb-drive-row">
+        <button id="m-btn-brake" class="tb-brake" data-car="brake">🛑<small>Geri</small></button>
+        <button id="m-btn-gas" class="tb-gas" data-car="gas">⛽<small>Gaz</small></button>
       </div>
-      <div class="tb-row">
-        <button id="m-btn-crouch" class="tb-crouch" data-key="KeyC">🦆 Eğil</button>
-        <button id="m-btn-jump" class="tb-jump" data-key="Space">⬆️ Zıpla</button>
-        <button class="spec-only" data-key="KeyQ">◀ İzle</button>
-        <button class="spec-only" data-key="KeyE">İzle ▶</button>
-        <button class="spec-only" data-key="KeyR">👻 Hayalet</button>
+      <div class="tb-row tb-foot-top">
+        <button id="m-btn-throw" class="tb-throw" data-key="KeyX">🪨<small>At</small></button>
+        <button id="m-btn-trap" class="tb-trap" data-key="KeyT">🪤<small>Pusu</small></button>
+        <button id="m-btn-powers" class="tb-powers" type="button">🎒<small>Güçler</small></button>
+      </div>
+      <div class="tb-row tb-foot-main">
+        <button id="m-btn-crouch" class="tb-crouch" data-key="KeyC">🦆<small>Eğil</small></button>
+        <button id="m-btn-jump" class="tb-jump" data-key="Space">⬆️<small>Zıpla</small></button>
+        <button class="spec-only" data-key="KeyQ">◀<small>İzle</small></button>
+        <button class="spec-only" data-key="KeyE">▶<small>İzle</small></button>
+        <button class="spec-only" data-key="KeyR">👻<small>Hayalet</small></button>
       </div>
     </div>
   </div>
+
+  
 
   <noscript><p style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#f8fafc;z-index:50;">Bu oyunun çalışması için JavaScript gereklidir.</p></noscript>
 
@@ -447,15 +453,15 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js" integrity="sha384-48sEMz1pIoO9ktrDus6dw7q9KVj242/vYNeNwDA4Lom38S7Sutog0tJLSqRBBZa6" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js" integrity="sha384-uODMim89BXiZh5nBix93duPujeInVvBbLHhqzNTebL4d10Kwpv21B1jYO9M3uOji" crossorigin="anonymous"></script>
-  <script src="config.js?v=5.4"></script>
-  <script src="mobile-boot.js?v=3"></script>
-  <script src="audio.js?v=5.4"></script>
-  <script src="scene.js?v=5.4"></script>
-  <script src="world.js?v=5.4"></script>
-  <script src="player.js?v=5.4"></script>
-  <script src="client.js?v=5.4"></script>
-  <script src="touch.js?v=5.4"></script>
-  <script src="mobile.js?v=5.4"></script>
-  <script src="main.js?v=5.4"></script>
+  <script src="config.js?v=6.0"></script>
+  <script src="mobile-boot.js?v=6.0"></script>
+  <script src="audio.js?v=6.0"></script>
+  <script src="scene.js?v=6.0"></script>
+  <script src="world.js?v=6.0"></script>
+  <script src="player.js?v=6.0"></script>
+  <script src="client.js?v=6.0"></script>
+  <script src="touch.js?v=6.0"></script>
+  <script src="mobile.js?v=6.0"></script>
+  <script src="main.js?v=6.0"></script>
 </body>
 </html>

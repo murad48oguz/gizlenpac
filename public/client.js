@@ -201,8 +201,9 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyG' && ws && myId) {
     if (myState.car) {
       const _idx = activeDrivenCar ? parkedCars.indexOf(activeDrivenCar) : -1;
+      const _parkX = myState.x, _parkZ = myState.z, _parkRot = myState.rotY;
       parkCarAtCurrentSpot();
-      ws.send(JSON.stringify({ type: 'car_exit', carIndex: _idx }));
+      ws.send(JSON.stringify({ type: 'car_exit', carIndex: _idx, x: _parkX, z: _parkZ, rotY: _parkRot }));
       carSpeed = 0;
     } else if (nearCar && !myState.ufo) {
       if ((myState.coins || 0) < 80) {
@@ -530,6 +531,12 @@ function parkCarAtCurrentSpot() {
   }
   setParkedCarVisible(pc, true);
   activeDrivenCar = null;
+  // Sürücü kapısından yan tarafa güvenli çıkış (araba içine sıkışmaz)
+  const exitX = pc.x - Math.cos(pc.rotY) * 1.75;
+  const exitZ = pc.z + Math.sin(pc.rotY) * 1.75;
+  const safeExit = resolveCollisions(exitX, exitZ, 0.55, 0);
+  myState.x = Math.max(-55.5, Math.min(55.5, safeExit.x));
+  myState.z = Math.max(-55.5, Math.min(55.5, safeExit.z));
 }
 
 

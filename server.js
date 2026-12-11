@@ -163,7 +163,6 @@ function removePlayerFromRoom(room, p, silent = false) {
     return;
   }
 
-  // Aktif turdayken ebe silindiyse turu kısır döngüye sokmadan bitir
   if (wasSeeker && (room.state === 'hiding' || room.state === 'seeking')) {
     broadcast(room, { type: 'system', text: '🔄 Ebe oyundan ayrıldığı için tur sonlandırıldı!' });
     finishRound(room, 'EBE AYRILDI — TUR BİTTİ');
@@ -234,7 +233,6 @@ function spawnMapAmbushes(room) {
 }
 
 function startRound(room, forcedSeekerId = null) {
-  // Yeni tur başlarken ayrılmış hayalet oyuncuları temizle
   for (const p of Array.from(room.players.values())) {
     if (!p.isBot && p.disconnectedAt) {
       removePlayerFromRoom(room, p, true);
@@ -589,7 +587,7 @@ function updateSmartBots(room, seeker, dt) {
   }
 }
 
-// WebSocket canlılık taraması (kapanan telefon/tarayıcı soketlerini anında yakalar)
+// WebSocket canlılık taraması
 setInterval(() => {
   for (const client of wss.clients) {
     if (client.isAlive === false) {
@@ -631,7 +629,6 @@ wss.on('connection', (ws) => {
       const normName = cleanName.toLowerCase();
       currentRoom = getRoom(roomCode);
 
-      // Aynı isimle eski/hayalet veya bağlantısı kopmuş kayıt varsa anında temizle (çift oyuncu önlemi)
       let inheritedCoins = 500;
       let inheritedStats = { catches: 0, saves: 0, canak: 0, roundCatches: 0, roundSaved: false, roundCaught: false, roundCanak: 0 };
       let inheritedRole = 'hider';
@@ -854,6 +851,7 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    // SÜRESİZ ARAÇ KULLANIMI: Kullanıcı inene kadar sürer
     if (msg.type === 'car_enter') {
       if (currentPlayer.carTimer > 0 || currentPlayer.ufoTimer > 0 || currentPlayer.role === 'caught' || currentPlayer.knockedTimer > 0) return;
       if (currentRoom.state === 'hiding' && currentPlayer.role === 'seeker') return;
@@ -862,7 +860,7 @@ wss.on('connection', (ws) => {
         return;
       }
       currentPlayer.coins -= 80;
-      currentPlayer.carTimer = 20;
+      currentPlayer.carTimer = 1; // Süresiz aktif (inene kadar azalmaz)
       currentPlayer.y = 0;
       currentPlayer.crouched = false;
       currentPlayer.carModel = Number(msg.carModel) || 0;
@@ -873,9 +871,12 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'car_exit') {
       const idx = msg.carIndex !== undefined ? Number(msg.carIndex) : currentPlayer.carIndex;
+      const px = msg.x !== undefined ? Number(msg.x) : currentPlayer.x;
+      const pz = msg.z !== undefined ? Number(msg.z) : currentPlayer.z;
+      const prot = msg.rotY !== undefined ? Number(msg.rotY) : currentPlayer.rotY;
       currentPlayer.carTimer = 0;
       currentPlayer.carIndex = -1;
-      broadcast(currentRoom, { type: 'car_park', carIndex: idx, x: currentPlayer.x, z: currentPlayer.z, rotY: currentPlayer.rotY });
+      broadcast(currentRoom, { type: 'car_park', carIndex: idx, x: px, z: pz, rotY: prot });
       return;
     }
 
@@ -980,7 +981,6 @@ setInterval(() => {
   for (const room of Array.from(rooms.values())) {
     if (room.players.size === 0) { rooms.delete(room.code); continue; }
 
-    // 15 sn bağlantı kopukluk ve zombi soket temizliği
     for (const p of Array.from(room.players.values())) {
       if (p.isBot) continue;
       if (!p.disconnectedAt && nowMs - (p.lastSeen || nowMs) > 12000) {
@@ -1020,13 +1020,7 @@ setInterval(() => {
       if (p.throwCooldown > 0) p.throwCooldown = Math.max(0, p.throwCooldown - dt);
       if (p.trapCooldown > 0) p.trapCooldown = Math.max(0, p.trapCooldown - dt);
       if (p.ufoTimer > 0) p.ufoTimer = Math.max(0, p.ufoTimer - dt);
-      if (p.carTimer > 0) {
-        p.carTimer = Math.max(0, p.carTimer - dt);
-        if (p.carTimer === 0) {
-          broadcast(room, { type: 'car_park', carIndex: p.carIndex, x: p.x, z: p.z, rotY: p.rotY });
-          p.carIndex = -1;
-        }
-      }
+      // carTimer azaltılmaz -> kullanıcı inene kadar araçta kalır
     }
 
     updateSmartBots(room, seeker, dt);
@@ -1101,7 +1095,7 @@ setInterval(() => {
         }
         for (const p of room.players.values()) {
           if (p.role === 'caught' || p.safe || p.invisTimer > 0 || p.ufoTimer > 0 || p.knockedTimer > 0) continue;
-          if ((p.y || 0) > 0.65) continue; // Zıplayıp üstünden atlayan pusuya yakalanmaz
+          if ((p.y || 0) > 0.65) continue;
           const isValidVictim =
             (tr.team === 'map' && p.role === 'hider') ||
             (tr.team === 'seeker' && p.role === 'hider') ||

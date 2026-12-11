@@ -1,4 +1,4 @@
-// --- MOBİL UYUMLULUK + KUTU MENÜLER + PERFORMANS KADEMESİ ---
+// --- SÜPER OYUNCU DOSTU MOBİL KATMANI + KUTU MENÜLER + PERFORMANS ---
 (function initMobileLayer() {
   if (!IS_TOUCH) return;
   document.body.classList.add('touch');
@@ -45,12 +45,11 @@
   window.addEventListener('orientationchange', fireResize);
   if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', fireResize);
 
-  // ================= 1) ARAÇLARI TEK KUTUDA TOPLA (🧰 Menü + 🎒 Güçler) =================
+  // ================= 1) ARAÇLARI 2 KUTUDA TOPLA (🧰 Menü + 🎒 Güçler) =================
   const toolsDrawer = document.createElement('div');
   toolsDrawer.id = 'm-tools-drawer';
   document.body.appendChild(toolsDrawer);
 
-  // Üst sağ panele sadece Kamera + 🧰 Menü kalsın; geri kalan tüm araçlar kutuya girsin
   const rightPanel = document.querySelector('#hud > .panel:last-child');
   const camBtn = document.getElementById('cam-btn');
   const menuBtn = document.createElement('button');
@@ -65,13 +64,11 @@
     if (oldRow) oldRow.style.display = 'none';
   }
 
-  // İkincil araçları 🧰 Menü kutusuna taşı (tüm mevcut onclick ve durum güncellemeleri aynen çalışır)
   ['shop-open-btn', 'sound-btn', 'quality-btn', 'night-btn', 'add-bot-btn', 'clear-bot-btn', 'help-btn'].forEach(id => {
     const el = document.getElementById(id);
     if (el) toolsDrawer.appendChild(el);
   });
 
-  // Tek dokunuşlu Skor & Harita düğmelerini kutuya ekle
   const scoreBtn = document.createElement('button');
   scoreBtn.className = 'btn btn-dark';
   scoreBtn.textContent = '📊 Skor';
@@ -92,14 +89,12 @@
   };
   toolsDrawer.appendChild(mapBtn);
 
-  // Skor tablosuna dokununca kapansın
   const tabBoard = document.getElementById('tab-scoreboard');
   if (tabBoard) tabBoard.addEventListener('click', () => { tabBoard.style.display = 'none'; });
 
-  // Kamera butonunun metnini mobilde kısa tut
   const shortenCamLabel = () => {
     if (!camBtn) return;
-    const want = isFirstPerson ? '👁️ FPS' : '👁️ Üst';
+    const want = isFirstPerson ? '👁️ FPS' : (myState.car ? '👁️ Takip' : '👁️ Üst');
     if (camBtn.textContent !== want) camBtn.textContent = want;
   };
   if (camBtn) {
@@ -133,23 +128,21 @@
         powerToggleBtn.classList.add('active');
       }
     });
-    // Güç kullanılınca kutu otomatik kapansın
     powerBar.addEventListener('click', () => { setTimeout(closeAllMobileBoxes, 40); });
   }
 
-  // Mağaza veya Yardım açılınca menü kutusunu kapat
   ['shop-open-btn', 'help-btn'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('click', () => closeAllMobileBoxes());
   });
 
-  // Oyun alanına dokununca açık kutular kapansın
   renderer.domElement.addEventListener('pointerdown', () => closeAllMobileBoxes(), { passive: true });
 
-  // ================= 2) BAĞLAMSAL BUTON DURUMLARI =================
+  // ================= 2) BAĞLAMSAL BUTON & SÜRÜŞ DURUMLARI =================
   const carBtn = document.getElementById('m-btn-car');
   const throwBtn = document.getElementById('m-btn-throw');
   const trapBtn = document.getElementById('m-btn-trap');
+  const joyHint = document.getElementById('joy-hint');
 
   setInterval(() => {
     const b = document.body.classList;
@@ -165,25 +158,33 @@
     b.toggle('m-in-car', Boolean(myState.car));
     b.toggle('m-crouched', Boolean(myState.crouched));
 
-    if (carBtn) carBtn.textContent = myState.car ? '🚗 İn' : '🚗 Bin';
-    if (throwBtn) throwBtn.textContent = myState.throwCd > 0 ? '🪨 ' + myState.throwCd + 's' : '🪨 At';
-    if (trapBtn) trapBtn.textContent = myState.trapCd > 0 ? '🪤 ' + myState.trapCd + 's' : '🪤 Pusu';
-  }, 150);
+    if (!myState.car && window.touchCar) {
+      window.touchCar.gas = false;
+      window.touchCar.brake = false;
+    }
 
-  // Dikey tutuş uyarısı
+    if (joyHint) joyHint.textContent = myState.car ? '◀ DİREKSİYON ▶' : '⚡ KOŞ';
+    if (carBtn) carBtn.textContent = myState.car ? '🚗 İn' : '🚗 Bin';
+    if (throwBtn) throwBtn.innerHTML = myState.throwCd > 0 ? '🪨<small>' + myState.throwCd + 's</small>' : '🪨<small>At</small>';
+    if (trapBtn) trapBtn.innerHTML = myState.trapCd > 0 ? '🪤<small>' + myState.trapCd + 's</small>' : '🪤<small>Pusu</small>';
+    shortenCamLabel();
+  }, 120);
+
+  // Dikey tutuş önerisi (4 sn sonra kendiliğinden veya dokununca kapanır)
   const hint = document.createElement('div');
   hint.id = 'rotate-hint';
-  hint.textContent = '📱 Daha rahat oynamak için telefonu yatay çevir';
+  hint.textContent = '📱 İpucu: Yatay modda daha geniş görüş alanı!';
   hint.addEventListener('click', () => hint.classList.add('dismissed'));
   document.body.appendChild(hint);
+  setTimeout(() => hint.classList.add('dismissed'), 5500);
 
-  // Klavye ipuçlarını dokunmatik metinlere çevir
+  // Klavye ipuçlarını mobil metinlere çevir
   const REPLACEMENTS = [
     [/\[SOL TIK \/ E\]/g, '[👀 SEÇ / dokun]'],
-    [/\[G\] TUŞUNA BAS!/g, "'🚗 Bin' DÜĞMESİNE BAS!"],
-    [/\[W\/S veya ↑\/↓\] Gaz-Fren \| \[A\/D veya ←\/→\] Direksiyon \| \[H\] Korna \| \[G\] İn/g, "Joystick: sür | '🚗 İn': araçtan çık"],
+    [/\[G\] TUŞUNA BAS!/g, "'🚗 Bin' bas | ⬆️ Üstüne zıpla"],
+    [/\[W\/S veya ↑\/↓\] Gaz-Fren \| \[A\/D veya ←\/→\] Direksiyon \| \[H\] Korna \| \[G\] İn/g, "Sol: Direksiyon • Sağ: ⛽ Gaz / 🛑 Geri • 🚗 İn"],
     [/\[C \/ Ctrl\] Kalk/g, "'🦆 Eğil' ile kalk"],
-    [/\[Q \/ E\] Değiştir/g, '[◀ İzle / İzle ▶] Değiştir'],
+    [/\[Q \/ E\] Değiştir/g, '[◀ / ▶ İzle] Değiştir'],
     [/\[V\] Açı/g, '[👁️] Açı'],
     [/\[R\] Serbest Hayalet/g, '[👻 Hayalet] Serbest'],
     [/\[R\] Oyuncu İzlemeye Dön/g, '[👻 Hayalet] İzlemeye dön'],
