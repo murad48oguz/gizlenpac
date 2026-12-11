@@ -855,16 +855,24 @@ wss.on('connection', (ws) => {
     if (msg.type === 'car_enter') {
       if (currentPlayer.carTimer > 0 || currentPlayer.ufoTimer > 0 || currentPlayer.role === 'caught' || currentPlayer.knockedTimer > 0) return;
       if (currentRoom.state === 'hiding' && currentPlayer.role === 'seeker') return;
+      const reqIdx = (msg.carIndex !== undefined) ? Number(msg.carIndex) : -1;
+      if (reqIdx >= 0) {
+        const takenByOther = Array.from(currentRoom.players.values()).some(pl => pl.id !== currentPlayer.id && pl.carTimer > 0 && pl.carIndex === reqIdx);
+        if (takenByOther) {
+          ws.send(JSON.stringify({ type: 'system', text: '⚠️ Bu araç şu an başka bir oyuncu tarafından sürülüyor!' }));
+          return;
+        }
+      }
       if (currentPlayer.coins < 80) {
         ws.send(JSON.stringify({ type: 'system', text: '❌ Araç sürmek için 80 Altın gerekli!' }));
         return;
       }
       currentPlayer.coins -= 80;
-      currentPlayer.carTimer = 1; // Süresiz aktif (inene kadar azalmaz)
+      currentPlayer.carTimer = 1;
       currentPlayer.y = 0;
       currentPlayer.crouched = false;
       currentPlayer.carModel = Number(msg.carModel) || 0;
-      currentPlayer.carIndex = (msg.carIndex !== undefined) ? Number(msg.carIndex) : -1;
+      currentPlayer.carIndex = reqIdx;
       broadcast(currentRoom, { type: 'system', text: `🚗 ${currentPlayer.name} bir arabaya atladı!` });
       return;
     }
@@ -1287,7 +1295,10 @@ setInterval(() => {
         x: tr.x,
         z: tr.z,
         armed: tr.armed
-      }))
+      })),
+      takenCars: Array.from(room.players.values())
+        .filter(p => p.carTimer > 0 && p.carIndex >= 0)
+        .map(p => p.carIndex)
     };
     broadcast(room, statePayload);
   }

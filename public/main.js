@@ -58,7 +58,7 @@ function updateCamera(dt, now, isMovingLocally, specTarget) {
     const ty = specTarget.meshObj.group.position.y;
     const tz = specTarget.meshObj.group.position.z;
     const trot = specTarget.meshObj.group.rotation.y;
-    if (isFirstPerson) {
+    if (isFirstPerson || isThirdPerson) {
       const eyeY = (specTarget.crouched ? 1.18 : 1.84) + ty;
       const bx = tx - Math.sin(trot) * 3.4;
       const bz = tz - Math.cos(trot) * 3.4;
@@ -108,6 +108,26 @@ function updateCamera(dt, now, isMovingLocally, specTarget) {
         myState.z + Math.cos(myState.rotY) * 4.5
       );
     }
+  } else if (isThirdPerson) {
+    // Arabadaki gibi arkadan ve hafif üstten 3. Şahıs takip kamerası (duvar kırpmalı)
+    const isPort = window.innerHeight > window.innerWidth;
+    const dist = isPort ? 5.6 : 4.7;
+    const pitch = Math.max(-0.55, Math.min(0.45, fpsPitch));
+    const standH = 1.55 - localCrouchBlend * 0.45;
+    const pivotY = standH * (1 - localKnockBlend) + 0.55 * localKnockBlend + jumpHeight;
+    const rawCamX = myState.x - Math.sin(fpsYaw) * Math.cos(pitch) * dist;
+    const rawCamZ = myState.z - Math.cos(fpsYaw) * Math.cos(pitch) * dist;
+    const clipped = clipCameraToWalls(myState.x, myState.z, rawCamX, rawCamZ);
+    const targetCamY = Math.max(0.75, pivotY + 1.15 - Math.sin(pitch) * dist);
+    const lerpK = Math.min(1, 14 * dt);
+    camera.position.x += (clipped.x - camera.position.x) * lerpK;
+    camera.position.y += (targetCamY - camera.position.y) * lerpK;
+    camera.position.z += (clipped.z - camera.position.z) * lerpK;
+    camera.lookAt(
+      myState.x + Math.sin(fpsYaw) * 10,
+      pivotY + 0.15 + Math.sin(pitch) * 6,
+      myState.z + Math.cos(fpsYaw) * 10
+    );
   } else if (isFirstPerson) {
     const bob = (isMovingLocally && !myState.knocked) ? Math.sin(now * 0.015) * (myState.crouched ? 0.035 : 0.07) : 0;
     const standH = 1.84 - localCrouchBlend * 0.66;
@@ -134,7 +154,7 @@ function animate(now) {
 
   sobeCrystal.rotation.y = now * 0.002;
   noCampRing.visible = (gameState === 'hiding' && myState.role === 'hider');
-  visionConeMesh.visible = (gameState === 'seeking' && myState.role === 'seeker' && !isFirstPerson && !myState.ufo);
+  visionConeMesh.visible = (gameState === 'seeking' && myState.role === 'seeker' && !isFirstPerson && !isThirdPerson && !myState.ufo);
   if (visionConeMesh.visible) {
     visionConeMesh.position.set(myState.x, 0.09, myState.z);
     visionConeMesh.rotation.y = myState.rotY;
@@ -200,14 +220,18 @@ function animate(now) {
       if (Math.abs(touchAxis.x) > 0.12) steerInput -= touchAxis.x;
       steerInput = Math.max(-1, Math.min(1, steerInput));
       if (steerInput !== 0) myState.rotY += steerInput * steerFactor * dt * steerDir;
-      if (isFirstPerson) fpsYaw = myState.rotY;
+      if (isFirstPerson || isThirdPerson) fpsYaw = myState.rotY;
 
       const nx = myState.x + Math.sin(myState.rotY) * carSpeed * dt;
       const nz = myState.z + Math.cos(myState.rotY) * carSpeed * dt;
-      const res = resolveCollisions(nx, nz, 1.25, 0);
-      if (Math.hypot(res.x - nx, res.z - nz) > 0.12) carSpeed *= 0.45;
+      const res = resolveCarCollisions(nx, nz, myState.rotY, myState.carModel);
+      if (Math.hypot(res.x - nx, res.z - nz) > 0.08) carSpeed *= 0.25;
       myState.x = Math.max(-55.2, Math.min(55.2, res.x));
       myState.z = Math.max(-55.2, Math.min(55.2, res.z));
+    } else {
+      const sep = resolveCarCollisions(myState.x, myState.z, myState.rotY, myState.carModel);
+      myState.x = Math.max(-55.2, Math.min(55.2, sep.x));
+      myState.z = Math.max(-55.2, Math.min(55.2, sep.z));
     }
     myState.hidden = false;
     if (ws && ws.readyState === WebSocket.OPEN && now - lastNetSend > 50) {
@@ -216,7 +240,7 @@ function animate(now) {
     }
   } else if (canMove) {
     let dx = 0, dz = 0;
-    if (isFirstPerson && !myState.ufo) {
+    if ((isFirstPerson || isThirdPerson) && !myState.ufo) {
       let fwd = 0, strafe = 0;
       if (keys['KeyW'] || keys['ArrowUp']) fwd += 1;
       if (keys['KeyS'] || keys['ArrowDown']) fwd -= 1;
@@ -273,8 +297,8 @@ function animate(now) {
           }
         }
       }
-      const topDownAiming = (!isFirstPerson && gameState === 'seeking' && myState.role === 'seeker' && !myState.ufo && (now - lastTopDownAimAt < 1800));
-      if ((!isFirstPerson || myState.ufo) && !topDownAiming) myState.rotY = Math.atan2(dx, dz);
+      const topDownAiming = (camMode === 'topdown' && gameState === 'seeking' && myState.role === 'seeker' && !myState.ufo && (now - lastTopDownAimAt < 1800));
+      if ((camMode === 'topdown' || myState.ufo) && !topDownAiming) myState.rotY = Math.atan2(dx, dz);
     } else {
       stamina = Math.min(100, stamina + 26 * dt);
       if (isExhausted && stamina >= 25) isExhausted = false;
@@ -469,7 +493,7 @@ function animate(now) {
 
     // Kural 6: Arama aşamasında saklananların isim etiketleri ebeye gizlenir
     const hideLabelFromSeeker = (gameState === 'seeking' && myState.role === 'seeker' && id !== myId && e.role === 'hider' && !e.safe && !isBotEntity(id, e));
-    m.label.visible = !(id === myId && myState.car) && !hideLabelFromSeeker;
+    m.label.visible = !(id === myId && (myState.car || isThirdPerson)) && !hideLabelFromSeeker;
     m.group.visible = visible;
     if (m.seekerDot) {
       // Ebenin başının üstünde kırmızı nokta (herkes ebeyi uzaktan tanır)

@@ -1,25 +1,25 @@
 const parkedCars = [];
 const staticMeshes = [], colorMatCache = {};
 let grassInst = null, grassTotal = 0;
-const colliders = [], fadeRoofs = [], hideSpots = [], mapRoads = [], mapHouses = [], streetLights = [], nightWindowMats = [], lampCones = [];
+const colliders = [], jumpSurfaces = [], fadeRoofs = [], hideSpots = [], mapRoads = [], mapHouses = [], streetLights = [], nightWindowMats = [], lampCones = [];
 
-function addBox(cx, cz, w, h, d, color, angle = 0, hasCollision = true, matOverride = null, yOffset = 0) {
+function addBox(cx, cz, w, h, d, color, angle = 0, hasCollision = true, matOverride = null, yOffset = 0, extraCol = null) {
   const mat = matOverride || (colorMatCache[color] || (colorMatCache[color] = new THREE.MeshStandardMaterial({ color, roughness: 0.8 })));
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   mesh.position.set(cx, yOffset + h / 2, cz);
   mesh.rotation.y = angle; mesh.castShadow = true; mesh.receiveShadow = true;
   scene.add(mesh);
   staticMeshes.push(mesh);
-  if (hasCollision) colliders.push({ cx, cz, hw: w / 2, hd: d / 2, angle });
+  if (hasCollision) colliders.push(Object.assign({ cx, cz, hw: w / 2, hd: d / 2, angle, topY: yOffset + h }, extraCol || {}));
   return mesh;
 }
 
 // Kompakt 116x116m Sınır Duvarları (±58)
 const borderMat = new THREE.MeshStandardMaterial({ color: 0x8a949e, ...loadPolyHavenPBR("plaster", 16, 1), roughness: 0.95 });
-addBox(0, -58, 118, 3.2, 1.8, 0x64748b, 0, true, borderMat);
-addBox(0, 58, 118, 3.2, 1.8, 0x64748b, 0, true, borderMat);
-addBox(-58, 0, 1.8, 3.2, 118, 0x64748b, 0, true, borderMat);
-addBox(58, 0, 1.8, 3.2, 118, 0x64748b, 0, true, borderMat);
+addBox(0, -58, 118, 3.2, 1.8, 0x64748b, 0, true, borderMat, 0, { noClimb: true });
+addBox(0, 58, 118, 3.2, 1.8, 0x64748b, 0, true, borderMat, 0, { noClimb: true });
+addBox(-58, 0, 1.8, 3.2, 118, 0x64748b, 0, true, borderMat, 0, { noClimb: true });
+addBox(58, 0, 1.8, 3.2, 118, 0x64748b, 0, true, borderMat, 0, { noClimb: true });
 
 const ANG_NS = 0, ANG_EW = Math.PI / 2;
 
@@ -151,12 +151,12 @@ function addBuilding(cx, cz, w, d, angle, wallColor, roofColor, label = '', heig
   if (isLitHouse) nightWindowMats.push(winGlassMat);
   const frameMat = bldShared.frame;
 
-  let p = toW(0, -d / 2); addBox(p.x, p.z, w, height, t, wallColor, angle, true, wMat);
-  p = toW(-w / 2, 0); addBox(p.x, p.z, t, height, d, wallColor, angle, true, wMat);
-  p = toW(w / 2, 0); addBox(p.x, p.z, t, height, d, wallColor, angle, true, wMat);
+  let p = toW(0, -d / 2); addBox(p.x, p.z, w, height, t, wallColor, angle, true, wMat, 0, { noClimb: true });
+  p = toW(-w / 2, 0); addBox(p.x, p.z, t, height, d, wallColor, angle, true, wMat, 0, { noClimb: true });
+  p = toW(w / 2, 0); addBox(p.x, p.z, t, height, d, wallColor, angle, true, wMat, 0, { noClimb: true });
   const segW = Math.max(0.8, (w - doorW) / 2);
-  p = toW(-w / 2 + segW / 2, d / 2); addBox(p.x, p.z, segW, height, t, wallColor, angle, true, wMat);
-  p = toW(w / 2 - segW / 2, d / 2); addBox(p.x, p.z, segW, height, t, wallColor, angle, true, wMat);
+  p = toW(-w / 2 + segW / 2, d / 2); addBox(p.x, p.z, segW, height, t, wallColor, angle, true, wMat, 0, { noClimb: true });
+  p = toW(w / 2 - segW / 2, d / 2); addBox(p.x, p.z, segW, height, t, wallColor, angle, true, wMat, 0, { noClimb: true });
   p = toW(0, d / 2); addBox(p.x, p.z, doorW + 0.4, 0.72, t + 0.08, 0x4b5563, angle, false, null, height - 0.72);
   p = toW(0, d / 2 + 0.06); addBox(p.x, p.z, 1.45, 2.45, 0.16, 0x563b2d, angle, false, bldShared.door, 0);
   const handle = toW(0.48, d / 2 + 0.16); addBox(handle.x, handle.z, 0.07, 0.12, 0.06, 0xc5a66b, angle, false, bldShared.handle, 1.1);
@@ -231,7 +231,7 @@ function addTree(x, z, sc = 1) {
     crown.position.set(lx*sc,ly*sc,lz*sc); crown.scale.set(1.0,0.88,1.08); crown.castShadow = true; crown.receiveShadow = true; g.add(crown);
   });
   g.position.set(x, 0, z); scene.add(g);
-  colliders.push({ cx: x, cz: z, hw: 0.48, hd: 0.48, angle: 0 });
+  colliders.push({ cx: x, cz: z, hw: 0.48, hd: 0.48, angle: 0, noClimb: true });
 }
 
 function addBush(x, z, r = 2.0) {
@@ -283,20 +283,20 @@ function addBench(x, z, angle) {
   [-0.9, 0.9].forEach(lx => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.55), mm); leg.position.set(lx, 0.25, 0); g.add(leg); });
   g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
   placePHModel("bench", 0.95, x, z, angle, g);
-  colliders.push({ cx: x, cz: z, hw: 1.1, hd: 0.4, angle, noSight: true });
+  colliders.push({ cx: x, cz: z, hw: 1.1, hd: 0.4, angle, noSight: true, topY: 0.95 });
 }
 
 function addTrashCan(x, z) {
   const can = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.3, 0.95, 10), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.6 }));
   can.position.set(x, 0.48, z); can.castShadow = true; scene.add(can);
   placePHModel("barrel", 1.05, x, z, Math.random() * 6, can);
-  colliders.push({ cx: x, cz: z, hw: 0.38, hd: 0.38, angle: 0 });
+  colliders.push({ cx: x, cz: z, hw: 0.38, hd: 0.38, angle: 0, topY: 1.05 });
 }
 
 function addHydrant(x, z) {
   const h = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.8, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }));
   h.position.set(x, 0.4, z); h.castShadow = true; scene.add(h);
-  colliders.push({ cx: x, cz: z, hw: 0.25, hd: 0.25, angle: 0 });
+  colliders.push({ cx: x, cz: z, hw: 0.25, hd: 0.25, angle: 0, topY: 0.8 });
 }
 
 function addStreetLamp(x, z) {
@@ -342,7 +342,7 @@ addBuilding(-32, 33, 10, 8, 0, 0xecf0f1, 0x85929e, '', 3.8);
   // İki iç köşe villası
   [[32, -32, Math.PI, 9.6], [-32, -32, Math.PI, 9.6]].forEach(([x, z, ang, size]) => {
     placeCustomGLB("house1.glb", size, "maxXZ", x, z, ang, null);
-    colliders.push({ cx: x, cz: z, hw: size * 0.45, hd: size * 0.45, angle: ang });
+    colliders.push({ cx: x, cz: z, hw: size * 0.45, hd: size * 0.45, angle: ang, noClimb: true });
     mapHouses.push({ cx: x, cz: z, w: size * 0.85, d: size * 0.85, angle: ang, color: 0xb45309 });
   });
 
@@ -397,6 +397,7 @@ function addDumpster(x, z, angle = 0) {
   lid.position.set(0, 1.58, -0.15); lid.rotation.x = -0.18; g.add(lid);
   g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
   hideSpots.push({ x, z, radius: 1.9, group: g, phase: 0 });
+  jumpSurfaces.push({ cx: x, cz: z, hw: 1.38, hd: 0.92, angle, topY: 1.62 });
 }
 
 function addCanopy(x, z, color = 0xe67e22) {
@@ -431,6 +432,7 @@ function addHideCrate(x, z, angle = 0) {
   topHay.position.y = 1.55; g.add(topHay);
   g.position.set(x, 0, z); g.rotation.y = angle; scene.add(g);
   hideSpots.push({ x, z, radius: 1.9, group: g, phase: 0 });
+  jumpSurfaces.push({ cx: x, cz: z, hw: 1.2, hd: 1.2, angle, topY: 1.7 });
 }
 
 function addCrateStack(x, z, angle = 0) {
@@ -496,7 +498,7 @@ function addCrateStack(x, z, angle = 0) {
   [-44, -54, 3.6], [44, -54, 3.6], [-44, 54, 3.6], [44, 54, 3.6]
 ].forEach(([x, z, h]) => {
   placePHModel("rock", h, x, z, Math.random() * 6);
-  colliders.push({ cx: x, cz: z, hw: h * 0.48, hd: h * 0.48, angle: 0 });
+  colliders.push({ cx: x, cz: z, hw: h * 0.48, hd: h * 0.48, angle: 0, topY: Math.min(1.85, h * 0.52) });
 });
 
 // 9. DÜZENLİ AĞAÇ HATTI
@@ -516,7 +518,7 @@ function addCrateStack(x, z, angle = 0) {
   coords.forEach(([x, z], i) => {
     const sc = 0.88 + (i % 3) * 0.12;
     placeCustomGLB(_trees[i % _trees.length], 6.4 * sc, 'y', x, z, (i * 1.57) % (Math.PI * 2), null);
-    if (Math.abs(x) < 57 && Math.abs(z) < 57) colliders.push({ cx: x, cz: z, hw: 0.5, hd: 0.5, angle: 0 });
+    if (Math.abs(x) < 57 && Math.abs(z) < 57) colliders.push({ cx: x, cz: z, hw: 0.5, hd: 0.5, angle: 0, noClimb: true });
   });
 })();
 
@@ -663,7 +665,7 @@ const liveAnimals = [];
     [22, 22, 2.3, 1.0]
   ];
   cows.forEach(([x, z, ang, h]) => {
-    const col = { cx: x, cz: z, hw: 0.75, hd: 1.15, angle: ang };
+    const col = { cx: x, cz: z, hw: 0.75, hd: 1.15, angle: ang, topY: 1.55 };
     colliders.push(col);
     const entry = {
       type: 'cow', mesh: null, col,
@@ -675,7 +677,7 @@ const liveAnimals = [];
     placeCustomGLB("cow.glb", h, "y", x, z, ang, null, (clone) => { entry.mesh = clone; });
   });
   dogs.forEach(([x, z, ang, h]) => {
-    const col = { cx: x, cz: z, hw: 0.35, hd: 0.55, angle: ang };
+    const col = { cx: x, cz: z, hw: 0.35, hd: 0.55, angle: ang, topY: 0.85 };
     colliders.push(col);
     const entry = {
       type: 'dog', mesh: null, col,

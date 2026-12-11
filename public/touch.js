@@ -181,7 +181,7 @@ window.touchCar = { gas: false, brake: false };
       if (myState.ufo || myState.car || nameGuessTargetId) continue;
 
       const dyaw = Math.max(-MAX_STEP, Math.min(MAX_STEP, dxp * YAW_SENS));
-      if (isFirstPerson) {
+      if (isFirstPerson || isThirdPerson) {
         fpsYaw -= dyaw;
         fpsPitch = Math.max(-0.55, Math.min(0.55, fpsPitch - dyp * PITCH_SENS));
         myState.rotY = fpsYaw;

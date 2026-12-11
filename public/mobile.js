@@ -94,7 +94,7 @@
 
   const shortenCamLabel = () => {
     if (!camBtn) return;
-    const want = isFirstPerson ? '👁️ FPS' : (myState.car ? '👁️ Takip' : '👁️ Üst');
+    const want = camMode === 'fps' ? '👁️ FPS' : (camMode === 'tps' ? '🎥 3.Şahıs' : (myState.car ? '🎥 Takip' : '👁️ Üst'));
     if (camBtn.textContent !== want) camBtn.textContent = want;
   };
   if (camBtn) {

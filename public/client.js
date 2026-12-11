@@ -35,7 +35,7 @@ window.selectColor = (col, el) => {
 };
 window.initAvatarPreview?.();
 
-let isFirstPerson = false, fpsYaw = 0, fpsPitch = 0;
+let camMode = 'topdown', isFirstPerson = false, isThirdPerson = false, fpsYaw = 0, fpsPitch = 0;
 // --- DONMA (isim tahmini sonrası ebe + tıklanan oyuncu 4 sn durur) ---
 const FREEZE_MS = 4000;
 let frozenUntil = 0;
@@ -45,9 +45,16 @@ function freezeMe(ms) {
 }
 function isFrozen() { return performance.now() < frozenUntil; }
 function toggleCameraMode() {
-  isFirstPerson = !isFirstPerson;
+  const order = ['topdown', 'tps', 'fps'];
+  camMode = order[(order.indexOf(camMode) + 1) % order.length];
+  isFirstPerson = (camMode === 'fps');
+  isThirdPerson = (camMode === 'tps');
   const btn = document.getElementById('cam-btn'), ch = document.getElementById('crosshair'), hint = document.getElementById('fps-hint');
-  if (isFirstPerson) {
+  if (isThirdPerson) {
+    fpsYaw = myState.rotY; fpsPitch = -0.14; camera.fov = 58; camera.updateProjectionMatrix();
+    btn.textContent = '🎥 [V] 3. Şahıs'; ch.style.display = 'block'; hint.style.display = IS_TOUCH ? 'none' : 'block';
+    renderer.domElement.requestPointerLock?.();
+  } else if (isFirstPerson) {
     fpsYaw = myState.rotY; fpsPitch = 0; camera.fov = 72; camera.updateProjectionMatrix();
     btn.textContent = '👁️ [V] 1. Şahıs (FPS)'; ch.style.display = 'block'; hint.style.display = IS_TOUCH ? 'none' : 'block';
     renderer.domElement.requestPointerLock?.();
@@ -64,7 +71,7 @@ renderer.domElement.addEventListener('mousedown', (e) => {
 
   // Kural 7: Ebe görüşündeki birine Sol Tık yapınca isim seçme penceresi açılır
   if (gameState === 'seeking' && myState.role === 'seeker') {
-    if (isFirstPerson && !myState.ufo && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) {
+    if ((isFirstPerson || isThirdPerson) && !myState.ufo && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) {
       renderer.domElement.requestPointerLock?.();
       return;
     }
@@ -75,19 +82,19 @@ renderer.domElement.addEventListener('mousedown', (e) => {
     }
   }
 
-  if (isFirstPerson && !myState.ufo && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) {
+  if ((isFirstPerson || isThirdPerson) && !myState.ufo && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) {
     renderer.domElement.requestPointerLock?.();
   }
 });
 document.addEventListener('pointerlockchange', () => {
-  document.getElementById('fps-hint').style.display = (isFirstPerson && !myState.ufo && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) ? 'block' : 'none';
+  document.getElementById('fps-hint').style.display = ((isFirstPerson || isThirdPerson) && !myState.ufo && !IS_TOUCH && document.pointerLockElement !== renderer.domElement) ? 'block' : 'none';
 });
 document.addEventListener('mousemove', (e) => {
-  if (isFirstPerson && !myState.ufo && document.pointerLockElement === renderer.domElement) {
+  if ((isFirstPerson || isThirdPerson) && !myState.ufo && document.pointerLockElement === renderer.domElement) {
     fpsYaw -= e.movementX * 0.0024;
-    fpsPitch = Math.max(-0.55, Math.min(0.55, fpsPitch - e.movementY * 0.002));
+    fpsPitch = Math.max(-0.62, Math.min(0.55, fpsPitch - e.movementY * 0.002));
     myState.rotY = fpsYaw;
-  } else if (!isFirstPerson && myId && gameState === 'seeking' && myState.role === 'seeker' && !myState.car && !myState.ufo && !nameGuessTargetId) {
+  } else if (camMode === 'topdown' && myId && gameState === 'seeking' && myState.role === 'seeker' && !myState.car && !myState.ufo && !nameGuessTargetId) {
     // Yukarıdan modda görüş konisini fareyle döndür
     const ndc = new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
@@ -468,6 +475,16 @@ function handleStateMessage(data) {
         if (!prjIds.has(id)) { scene.remove(pm); pm.geometry.dispose(); pm.material.dispose(); projMeshes.delete(id); }
       }
 
+      // Başka oyuncuların sürdüğü park araçlarını gizle ve çarpışmasını kapat
+      if (Array.isArray(data.takenCars)) {
+        const takenSet = new Set(data.takenCars);
+        parkedCars.forEach((pc, idx) => {
+          if (pc === activeDrivenCar) return;
+          const isTaken = takenSet.has(idx);
+          if (pc.hidden !== isTaken) setParkedCarVisible(pc, !isTaken);
+        });
+      }
+
       // Pusu (Tuzak) objeleri
       const trpIds = new Set();
       (data.traps || []).forEach(tr => {
@@ -544,8 +561,7 @@ function parkCarAtCurrentSpot() {
 function hasLineOfSight(x1, z1, x2, z2) {
   // Bina, duvar, kaya ve araç çarpışma kutularıyla 2D segment kesişimi
   for (const c of colliders) {
-    // Küçük bank, çöp kovası, yangın musluğu ve ince ağaç gövdeleri görüşü engellemez
-    if (c.noSight || (c.hw <= SIGHT_BLOCK_MIN && c.hd <= SIGHT_BLOCK_MIN)) continue;
+    if (c.disabled || c.noSight || (c.hw <= SIGHT_BLOCK_MIN && c.hd <= SIGHT_BLOCK_MIN)) continue;
 
     const cos = Math.cos(c.angle), sin = Math.sin(c.angle);
     const lx1 = (x1 - c.cx) * cos - (z1 - c.cz) * sin;
@@ -591,7 +607,7 @@ function isInVisionCone(tx, tz, halfAngleCos = 0.5735) {
   const dx = tx - myState.x, dz = tz - myState.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 1.2) return true;
-  const yaw = isFirstPerson ? fpsYaw : myState.rotY;
+  const yaw = (isFirstPerson || isThirdPerson) ? fpsYaw : myState.rotY;
   const dot = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / dist;
   return dot >= halfAngleCos;
 }
@@ -608,7 +624,7 @@ function pickVisibleTarget(mouseEvent) {
   }
   if (candidates.length === 0) return null;
 
-  if (isFirstPerson && !myState.ufo) {
+  if ((isFirstPerson || isThirdPerson) && !myState.ufo) {
     // FPS modunda nişangah (+) merkezine en yakın görünen oyuncu
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
@@ -678,7 +694,7 @@ window.submitNameGuess = function(guessedId) {
   ws.send(JSON.stringify({ type: 'spot', targetId: nameGuessTargetId, guessedId }));
   freezeMe(FREEZE_MS);   // ebe hemen durur (hedefi sunucudan gelen 'freeze' mesajı durdurur)
   closeNameGuessModal();
-  if (isFirstPerson && !myState.ufo) renderer.domElement.requestPointerLock?.();
+  if ((isFirstPerson || isThirdPerson) && !myState.ufo) renderer.domElement.requestPointerLock?.();
 };
 
 let announceTimer = null;
@@ -795,36 +811,153 @@ function updateSpectatorBar(target) {
   }
 }
 
+function getDynamicCarColliders() {
+  const list = [];
+  const cNames = ['car.glb', 'car2.glb', 'car3.glb', 'car4.glb', 'car5.glb'];
+  for (const [id, e] of remotePlayers.entries()) {
+    if (id === myId || !e.car || e.ufo || !e.meshObj) continue;
+    const url = ASSET_BASE + '/assets/models/' + cNames[(e.carModel || 0) % cNames.length];
+    const meta = (typeof customGLBMeta !== 'undefined' && customGLBMeta[url]) || null;
+    list.push({
+      cx: e.meshObj.group.position.x,
+      cz: e.meshObj.group.position.z,
+      hw: meta ? Math.max(0.95, meta.width * 0.46) : 1.12,
+      hd: meta ? Math.max(1.85, meta.length * 0.46) : 2.38,
+      angle: e.meshObj.group.rotation.y,
+      isCar: true,
+      topY: meta ? Math.min(1.9, Math.max(1.05, meta.height * 0.9)) : 1.55,
+      disabled: false
+    });
+  }
+  return list;
+}
+
 function getSupportHeight(x, z, curY) {
   let top = 0;
-  for (const c of colliders) {
-    if (!c.isCar || c.disabled) continue;
+  const checkSurf = (c) => {
+    if (c.disabled || c.noClimb || !c.topY) return;
     const dx = x - c.cx, dz = z - c.cz, cos = Math.cos(c.angle), sin = Math.sin(c.angle);
     const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
-    if (Math.abs(lx) <= c.hw + 0.32 && Math.abs(lz) <= c.hd + 0.32) {
-      const roof = c.topY || 1.55;
-      if (curY >= roof - 0.55 && roof > top) top = roof;
+    const pad = c.isCar ? 0.34 : 0.28;
+    if (Math.abs(lx) <= c.hw + pad && Math.abs(lz) <= c.hd + pad) {
+      if (curY >= c.topY - 0.55 && c.topY > top) top = c.topY;
     }
+  };
+  for (const c of colliders) checkSurf(c);
+  if (typeof jumpSurfaces !== 'undefined') {
+    for (const s of jumpSurfaces) checkSurf(s);
   }
+  const dynCars = getDynamicCarColliders();
+  for (const dc of dynCars) checkSurf(dc);
   return top;
+}
+
+function pushCircleOutOfOBB(nx, nz, radius, c) {
+  const dx = nx - c.cx, dz = nz - c.cz, cos = Math.cos(c.angle), sin = Math.sin(c.angle);
+  const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+  const clx = Math.max(-c.hw, Math.min(lx, c.hw)), clz = Math.max(-c.hd, Math.min(lz, c.hd));
+  const ex = lx - clx, ez = lz - clz, dSq = ex * ex + ez * ez;
+  if (dSq < radius * radius) {
+    let dist = Math.sqrt(dSq);
+    let plx, plz;
+    if (dist < 1e-4) {
+      const penX = c.hw - Math.abs(lx), penZ = c.hd - Math.abs(lz);
+      if (penX < penZ) { plx = (lx >= 0 ? 1 : -1) * (penX + radius); plz = 0; }
+      else { plx = 0; plz = (lz >= 0 ? 1 : -1) * (penZ + radius); }
+    } else {
+      const push = radius - dist;
+      plx = (ex / dist) * push;
+      plz = (ez / dist) * push;
+    }
+    return { x: nx + plx * cos + plz * sin, z: nz - plx * sin + plz * cos };
+  }
+  return { x: nx, z: nz };
 }
 
 function resolveCollisions(x, z, radius = 0.55, playerY = 0) {
   let nx = x, nz = z;
-  for (const c of colliders) {
-    if (c.disabled) continue;
-    if (c.isCar && playerY >= (c.topY || 1.55) - 0.55) continue;
-    const dx = nx - c.cx, dz = nz - c.cz, cos = Math.cos(c.angle), sin = Math.sin(c.angle);
-    const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
-    const clx = Math.max(-c.hw, Math.min(lx, c.hw)), clz = Math.max(-c.hd, Math.min(lz, c.hd));
-    const ex = lx - clx, ez = lz - clz, dSq = ex * ex + ez * ez;
-    if (dSq < radius * radius) {
-      const dist = Math.sqrt(dSq) || 0.001, push = radius - dist;
-      const plx = (ex / dist) * push, plz = (ez / dist) * push;
-      nx += plx * cos + plz * sin; nz += -plx * sin + plz * cos;
+  const dynCars = getDynamicCarColliders();
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of colliders) {
+      if (c.disabled) continue;
+      if (!c.noClimb && c.topY && playerY >= c.topY - 0.48) continue;
+      const r = pushCircleOutOfOBB(nx, nz, radius, c);
+      nx = r.x; nz = r.z;
+    }
+    for (const dc of dynCars) {
+      if (playerY >= dc.topY - 0.48) continue;
+      const r = pushCircleOutOfOBB(nx, nz, radius, dc);
+      nx = r.x; nz = r.z;
     }
   }
   return { x: nx, z: nz };
+}
+
+// Çok noktalı araç çarpışma çözücü (ön tampon + gövde + arka tampon) -> araçlar birbirinin içinden geçemez!
+function resolveCarCollisions(x, z, rotY, carModel = 0) {
+  const cNames = ['car.glb', 'car2.glb', 'car3.glb', 'car4.glb', 'car5.glb'];
+  const url = ASSET_BASE + '/assets/models/' + cNames[(carModel || 0) % cNames.length];
+  const meta = (typeof customGLBMeta !== 'undefined' && customGLBMeta[url]) || null;
+  const halfWid = meta ? Math.max(0.92, Math.min(1.18, meta.width * 0.45)) : 1.02;
+  const bumperOff = meta ? Math.max(1.15, Math.min(1.65, meta.length * 0.30)) : 1.32;
+
+  const dynCars = getDynamicCarColliders();
+  const s = Math.sin(rotY), cs = Math.cos(rotY);
+  const offsets = [bumperOff, 0, -bumperOff];
+  let nx = x, nz = z;
+
+  for (let pass = 0; pass < 3; pass++) {
+    for (const off of offsets) {
+      let px = nx + s * off, pz = nz + cs * off;
+      const rad = off === 0 ? halfWid + 0.05 : halfWid;
+      for (const c of colliders) {
+        if (c.disabled) continue;
+        const r = pushCircleOutOfOBB(px, pz, rad, c);
+        nx += (r.x - px); nz += (r.z - pz);
+        px = r.x; pz = r.z;
+      }
+      for (const dc of dynCars) {
+        const r = pushCircleOutOfOBB(px, pz, rad, dc);
+        nx += (r.x - px); nz += (r.z - pz);
+        px = r.x; pz = r.z;
+      }
+    }
+  }
+  return { x: nx, z: nz };
+}
+
+// 3. Şahıs kamerasının duvar/bina içine girmesini önler
+function clipCameraToWalls(ox, oz, tx, tz) {
+  let bestT = 1.0;
+  for (const c of colliders) {
+    if (c.disabled || c.noSight) continue;
+    if (!c.noClimb && c.topY && c.topY < 2.2) continue;
+    const cos = Math.cos(c.angle), sin = Math.sin(c.angle);
+    const lx1 = (ox - c.cx) * cos - (oz - c.cz) * sin;
+    const lz1 = (ox - c.cx) * sin + (oz - c.cz) * cos;
+    const lx2 = (tx - c.cx) * cos - (tz - c.cz) * sin;
+    const lz2 = (tx - c.cx) * sin + (tz - c.cz) * cos;
+    let tmin = 0.02, tmax = 1.0;
+    const dx = lx2 - lx1, dz = lz2 - lz1;
+    const hw = c.hw + 0.35, hd = c.hd + 0.35;
+    if (Math.abs(dx) < 1e-6) { if (lx1 < -hw || lx1 > hw) continue; }
+    else {
+      let t1 = (-hw - lx1) / dx, t2 = (hw - lx1) / dx;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (Math.abs(dz) < 1e-6) { if (lz1 < -hd || lz1 > hd) continue; }
+    else {
+      let t1 = (-hd - lz1) / dz, t2 = (hd - lz1) / dz;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) continue;
+    }
+    if (tmin < bestT) bestT = tmin;
+  }
+  const safeT = Math.max(0.24, bestT - 0.06);
+  return { x: ox + (tx - ox) * safeT, z: oz + (tz - oz) * safeT };
 }
 
 window.addEventListener('pagehide', () => {
