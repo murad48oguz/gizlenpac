@@ -1,52 +1,49 @@
 // getDrivenCarMeta v6
-let lastTime = performance.now(), lastNetSend = 0, lastTrail = 0;
+let lastTime = performance.now(), lastNetSend = 0;
 let anySpotted = false, localKnockBlend = 0;
+let localMoveMag = 1;          // yerel oyuncunun analog hareket şiddeti (0..1) -> yürüyüş animasyon hızı
+const _el = {};                // DOM öğesi önbelleği (her karede getElementById yapma)
+const $el = (id) => _el[id] || (_el[id] = document.getElementById(id));
+const _txt = {};               // sadece değişince yaz (DOM trafiği + MutationObserver yükünü azaltır)
+function setText(id, text) { const el = $el(id); if (el && _txt[id] !== text) { _txt[id] = text; el.textContent = text; } }
 
 function updateActionBanner() {
-  const banner = document.getElementById('action-banner');
+  const banner = $el('action-banner');
+  let bg = '', fg = '', msg = '';
   if (myState.knocked) {
-    banner.style.display = 'block'; banner.style.background = '#dc2626'; banner.style.color = '#fff';
-    banner.textContent = '💫 VURULDUN / PUSUYA DÜŞTÜN! YERDESİN! (' + (myState.knockedLeft || 1) + ' sn)';
+    bg = '#dc2626'; fg = '#fff'; msg = '💫 VURULDUN / PUSUYA DÜŞTÜN! YERDESİN! (' + (myState.knockedLeft || 1) + ' sn)';
   } else if (isFrozen()) {
-    banner.style.display = 'block'; banner.style.background = '#0ea5e9'; banner.style.color = '#fff';
-    banner.textContent = '🧊 İSİM TAHMİNİ! ' + Math.ceil((frozenUntil - performance.now()) / 1000) + ' sn DURUYORSUN...';
+    bg = '#0ea5e9'; fg = '#fff'; msg = '🧊 İSİM TAHMİNİ! ' + Math.ceil((frozenUntil - performance.now()) / 1000) + ' sn DURUYORSUN...';
   } else if (myState.spotted) {
-    banner.style.display = 'block'; banner.style.background = '#ff3f34'; banner.style.color = '#fff';
-    banner.textContent = '⚠️ GÖRÜLDÜN! MERKEZDEKİ SOBE NOKTASINA EBEDEN ÖNCE KOŞ!';
+    bg = '#ff3f34'; fg = '#fff'; msg = '⚠️ GÖRÜLDÜN! MERKEZDEKİ SOBE NOKTASINA EBEDEN ÖNCE KOŞ!';
   } else if (myState.car) {
-    banner.style.display = 'block'; banner.style.background = '#f59e0b'; banner.style.color = '#111827';
-    banner.textContent = '🚗 ARAÇ SÜRÜYORSUN! [W/S veya ↑/↓] Gaz-Fren | [A/D veya ←/→] Direksiyon | [H] Korna | [G] İn';
+    bg = '#f59e0b'; fg = '#111827'; msg = '🚗 ARAÇ SÜRÜYORSUN! [W/S veya ↑/↓] Gaz-Fren | [A/D veya ←/→] Direksiyon | [H] Korna | [G] İn';
   } else if (nearCar && !myState.ufo) {
-    banner.style.display = 'block'; banner.style.background = '#38ef7d'; banner.style.color = '#052e16';
-    banner.textContent = '🚗 ARACI SÜR (80 🪙) — [G] TUŞUNA BAS!';
+    bg = '#38ef7d'; fg = '#052e16'; msg = '🚗 ARACI SÜR (80 🪙) — [G] TUŞUNA BAS!';
   } else if (myState.ufo) {
-    banner.style.display = 'block'; banner.style.background = '#00f5d4'; banner.style.color = '#082f49';
-    banner.textContent = spotCandidate ? '🛸 UFO TARAMASI: BİRİNİ GÖRDÜN! [SOL TIK / E] İSMİNİ SÖYLE!' : '🛸 UFO AKTİF! MAHALLEYİ GÖKYÜZÜNDEN TARA!';
+    bg = '#00f5d4'; fg = '#082f49'; msg = spotCandidate ? '🛸 UFO TARAMASI: BİRİNİ GÖRDÜN! [SOL TIK / E] İSMİNİ SÖYLE!' : '🛸 UFO AKTİF! MAHALLEYİ GÖKYÜZÜNDEN TARA!';
   } else if (myState.invis) {
-    banner.style.display = 'block'; banner.style.background = '#8b5cf6'; banner.style.color = '#fff';
-    banner.textContent = '👻 VIP GÖRÜNMEZLİK AKTİF! EBE SENİ GÖREMEZ!';
+    bg = '#8b5cf6'; fg = '#fff'; msg = '👻 VIP GÖRÜNMEZLİK AKTİF! EBE SENİ GÖREMEZ!';
   } else if (spotCandidate) {
-    banner.style.display = 'block'; banner.style.background = '#ffd700'; banner.style.color = '#111827';
-    banner.textContent = '👀 BİRİNİ GÖRDÜN! [SOL TIK / E] İSMİNİ SÖYLE!';
+    bg = '#ffd700'; fg = '#111827'; msg = '👀 BİRİNİ GÖRDÜN! [SOL TIK / E] İSMİNİ SÖYLE!';
   } else if (myState.role === 'seeker' && anySpotted && gameState === 'seeking') {
-    banner.style.display = 'block'; banner.style.background = '#ff9f43'; banner.style.color = '#111827';
-    banner.textContent = '🔥 İŞARETLEDİN! MERKEZDEKİ SOBE NOKTASINA KOŞ!';
+    bg = '#ff9f43'; fg = '#111827'; msg = '🔥 İŞARETLEDİN! MERKEZDEKİ SOBE NOKTASINA KOŞ!';
   } else if (myState.safe && myState.role === 'hider' && gameState === 'seeking') {
-    banner.style.display = 'block'; banner.style.background = '#0284c7'; banner.style.color = '#fff';
-    banner.textContent = '✅ SOBE YAPTIN VE KURTULDUN! Diğer saklananlar bekleniyor...';
+    bg = '#0284c7'; fg = '#fff'; msg = '✅ SOBE YAPTIN VE KURTULDUN! Diğer saklananlar bekleniyor...';
   } else if (myState.slowed) {
-    banner.style.display = 'block'; banner.style.background = '#0284c7'; banner.style.color = '#fff';
-    banner.textContent = '❄️ BUZ SİLAHIYLA VURULDUN! YAVAŞLADIN!';
+    bg = '#0284c7'; fg = '#fff'; msg = '❄️ BUZ SİLAHIYLA VURULDUN! YAVAŞLADIN!';
   } else if (hidingTooCloseToSobe) {
-    banner.style.display = 'block'; banner.style.background = '#ef4444'; banner.style.color = '#fff';
-    banner.textContent = '🚫 SAKLANMA AŞAMASINDA SOBE NOKTASINA 10.5m YAKLAŞAMAZSIN!';
+    bg = '#ef4444'; fg = '#fff'; msg = '🚫 SAKLANMA AŞAMASINDA SOBE NOKTASINA 10.5m YAKLAŞAMAZSIN!';
   } else if (myState.crouched && !myState.hidden) {
-    banner.style.display = 'block'; banner.style.background = 'rgba(30,41,59,0.92)'; banner.style.color = '#e2e8f0';
-    banner.textContent = '🦆 EĞİLDİN (Daha Gizli) — [C / Ctrl] Kalk';
+    bg = 'rgba(30,41,59,0.92)'; fg = '#e2e8f0'; msg = '🦆 EĞİLDİN (Daha Gizli) — [C / Ctrl] Kalk';
   } else if (myState.hidden && myState.role === 'hider') {
-    banner.style.display = 'block'; banner.style.background = 'rgba(16,185,129,0.92)'; banner.style.color = '#052e16';
-    banner.textContent = '🌿 GİZLENDİN';
-  } else banner.style.display = 'none';
+    bg = 'rgba(16,185,129,0.92)'; fg = '#052e16'; msg = '🌿 GİZLENDİN';
+  }
+  if (!msg) { if (_txt.banner !== null) { _txt.banner = null; banner.style.display = 'none'; } return; }
+  if (_txt.banner !== msg || _txt.bannerBg !== bg) {
+    _txt.banner = msg; _txt.bannerBg = bg;
+    banner.style.display = 'block'; banner.style.background = bg; banner.style.color = fg; banner.textContent = msg;
+  }
 }
 
 function updateCamera(dt, now, isMovingLocally, specTarget) {
@@ -151,6 +148,7 @@ function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
+  frameId++;
 
   sobeCrystal.rotation.y = now * 0.002;
   noCampRing.visible = (gameState === 'hiding' && myState.role === 'hider');
@@ -247,7 +245,7 @@ function animate(now) {
       if (keys['KeyA'] || keys['ArrowLeft']) strafe += 1;
       if (keys['KeyD'] || keys['ArrowRight']) strafe -= 1;
       fwd -= touchAxis.y; strafe -= touchAxis.x;   // joystick: yukarı = ileri, sağ = sağa kay
-      fwd = Math.max(-1, Math.min(1, fwd)); strafe = Math.max(-1, Math.min(1, strafe));
+      fwd = Math.max(-1.5, Math.min(1.5, fwd)); strafe = Math.max(-1.5, Math.min(1.5, strafe));
       dx = Math.sin(fpsYaw) * fwd + Math.cos(fpsYaw) * strafe;
       dz = Math.cos(fpsYaw) * fwd - Math.sin(fpsYaw) * strafe;
       myState.rotY = fpsYaw;
@@ -265,6 +263,9 @@ function animate(now) {
     if (dx !== 0 || dz !== 0) {
       isMovingLocally = true;
       const len = Math.hypot(dx, dz); dx /= len; dz /= len;
+      // Analog hız: klavye = her zaman 1 (eskisi gibi), joystick = itiş miktarı kadar (0.2 .. 1)
+      const mag = Math.min(1, len);
+      localMoveMag = mag;
       const sprinting = !myState.crouched && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
       if (sprinting) {
         stamina = Math.max(0, stamina - 32 * dt);
@@ -277,7 +278,7 @@ function animate(now) {
       let baseSpeed = myState.ufo ? 18.0 : (myState.role === 'seeker' ? 10.6 : 9.8);
       if (myState.crouched && !myState.ufo) baseSpeed *= 0.58;
       if (myState.slowed && !myState.ufo) baseSpeed *= 0.5;
-      const speed = sprinting ? baseSpeed * 1.45 : baseSpeed;
+      const speed = (sprinting ? baseSpeed * 1.45 : baseSpeed) * mag;
 
       const nextX = myState.x + dx * speed * dt, nextZ = myState.z + dz * speed * dt;
       if (myState.role === 'caught' || myState.ufo) {
@@ -298,13 +299,18 @@ function animate(now) {
         }
       }
       const topDownAiming = (camMode === 'topdown' && gameState === 'seeking' && myState.role === 'seeker' && !myState.ufo && (now - lastTopDownAimAt < 1800));
-      if ((camMode === 'topdown' || myState.ufo) && !topDownAiming) myState.rotY = Math.atan2(dx, dz);
+      if ((camMode === 'topdown' || myState.ufo) && !topDownAiming) {
+        const wantRot = Math.atan2(dx, dz);
+        // Dokunmatikte karakter yönünü yumuşakça çevir (parmak titremesi karakteri sarsmasın); PC'de eskisi gibi anında
+        myState.rotY = IS_TOUCH ? turnToward(myState.rotY, wantRot, 22 * dt) : wantRot;
+      }
     } else {
       stamina = Math.min(100, stamina + 26 * dt);
       if (isExhausted && stamina >= 25) isExhausted = false;
     }
 
-    document.getElementById('stamina-bar').style.width = `${stamina}%`;
+    const _stW = Math.round(stamina);
+    if (_txt.stam !== _stW) { _txt.stam = _stW; $el('stamina-bar').style.width = _stW + '%'; }
     myState.hidden = !myState.ufo && hideSpots.some(b => Math.hypot(myState.x - b.x, myState.z - b.z) < b.radius * 0.92);
 
     if (ws && ws.readyState === WebSocket.OPEN && now - lastNetSend > 50) {
@@ -391,6 +397,7 @@ function animate(now) {
       if (m.actions.crouch && desired === 'crouch') {
         m.actions.crouch.timeScale = moving ? 1.0 : 0.0;
       }
+      if (id === myId && m.actions.walk) m.actions.walk.timeScale = 0.6 + 0.4 * localMoveMag;
       if (m.activeAction !== desired && m.actions[desired]) {
         m.actions[m.activeAction]?.fadeOut(0.16);
         const nextAct = m.actions[desired];
@@ -407,9 +414,11 @@ function animate(now) {
     }
     if (moving && !e.ufo && !isKnocked) {
       const isSprintLocal = id === myId && !myState.crouched && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
-      const freq = isSprintLocal ? 0.018 : 0.0135;
+      const animScale = id === myId ? (0.55 + 0.45 * localMoveMag) : 1;
+      const freq = (isSprintLocal ? 0.018 : 0.0135) * animScale;
       const amp = isSprintLocal ? 0.85 : 0.62;
-      const phase = now * freq;
+      m.walkPhase = (m.walkPhase || 0) + dt * freq * 1000;
+      const phase = m.walkPhase;
       const swing = Math.sin(phase) * amp;
       m.leftLeg.rotation.x = swing; m.rightLeg.rotation.x = -swing;
       if (m.leftKnee) m.leftKnee.rotation.x = Math.max(0, -swing * 0.78);
@@ -435,7 +444,8 @@ function animate(now) {
     if (has3D && !m.mixer && m.char3DGroup) {
       if (moving && !e.ufo && !e.car && !isKnocked) {
         const isSp = id === myId && !myState.crouched && (keys['ShiftLeft'] || keys['ShiftRight']) && !isExhausted && stamina > 0;
-        const ph = now * (isSp ? 0.018 : 0.0135);
+        m.walkPhase = (m.walkPhase || 0) + dt * (isSp ? 0.018 : 0.0135) * 1000 * (id === myId ? (0.55 + 0.45 * localMoveMag) : 1);
+        const ph = m.walkPhase;
         m.char3DGroup.position.y = Math.abs(Math.sin(ph)) * (isSp ? 0.12 : 0.075);
         m.char3DGroup.rotation.z = Math.sin(ph) * (isSp ? 0.065 : 0.04);
         m.char3DGroup.rotation.x = isSp ? 0.11 : 0.04;
@@ -453,12 +463,12 @@ function animate(now) {
     if (e.spotted) anySpotted = true;
     if (e.role === 'seeker') seekerObj = m.group;
 
-    if (moving && e.trail && e.trail !== 'none' && !e.invis && !e.ufo && now - lastTrail > 90 && particles.length < MAX_PARTICLES) {
+    if (moving && e.trail && e.trail !== 'none' && !e.invis && !e.ufo && now - (e._lastTrail || 0) > 90 && particles.length < MAX_PARTICLES) {
       const col = e.trail === 'trail_fire' ? 0xff6b00 : 0xfbbf24;
       const pm = new THREE.Mesh(trailGeo, getBasicMat(col));
       pm.position.set(m.group.position.x, 0.2, m.group.position.z); scene.add(pm);
       particles.push({ mesh: pm, vx: 0, vy: 1.2, vz: 0, life: 0.45 });
-      if (id === myId) lastTrail = now;
+      e._lastTrail = now;
     }
 
     const px = m.group.position.x, pz = m.group.position.z;
@@ -480,7 +490,7 @@ function animate(now) {
       } else {
         // Kural 4 & 5: 110° Görüş Konisi + Duvar Arkası Koruması + Çalı 6m kuralı
         const inCone = isInVisionCone(px, pz, 0.5735);
-        const los = hasLineOfSight(myState.x, myState.z, px, pz);
+        const los = hasLineOfSightCached(id, myState.x, myState.z, px, pz, now);
         const maxSight = e.hidden ? 6.0 : (e.crouched ? 22.0 : 32.0);
         if (!inCone || !los || distToMe > maxSight) {
           visible = false;
@@ -544,7 +554,7 @@ function animate(now) {
 
     if (gameState === 'seeking' && myState.role === 'seeker') {
       const d = Math.hypot(dm.x - myState.x, dm.z - myState.z);
-      const dVis = myState.ufo ? (d <= 34) : (d <= 32 && isInVisionCone(dm.x, dm.z, 0.5735) && hasLineOfSight(myState.x, myState.z, dm.x, dm.z));
+      const dVis = myState.ufo ? (d <= 34) : (d <= 32 && isInVisionCone(dm.x, dm.z, 0.5735) && hasLineOfSightCached('d' + id, myState.x, myState.z, dm.x, dm.z, now));
       m.group.visible = dVis;
       m.label.visible = false;
       if (dVis && d <= (myState.ufo ? 30.0 : 24.0) && d < bestSpotDist) {
@@ -582,10 +592,8 @@ function animate(now) {
       if (tm.group.visible) tm.mats.forEach(mat => mat.opacity = Math.max(0.22, (6.5 - d) / 6.5));
     }
   }
-  const throwEl = document.getElementById('btn-throw-cd');
-  if (throwEl) throwEl.textContent = myState.throwCd > 0 ? myState.throwCd + 's' : 'HAZIR';
-  const trapEl = document.getElementById('btn-trap-cd');
-  if (trapEl) trapEl.textContent = myState.trapCd > 0 ? myState.trapCd + 's' : 'HAZIR';
+  setText('btn-throw-cd', myState.throwCd > 0 ? myState.throwCd + 's' : 'HAZIR');
+  setText('btn-trap-cd', myState.trapCd > 0 ? myState.trapCd + 's' : 'HAZIR');
 
   updateActionBanner();
 
@@ -596,6 +604,7 @@ function animate(now) {
 }
 
 window.addEventListener('resize', () => {
+  if (!window.innerWidth || !window.innerHeight) return;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);

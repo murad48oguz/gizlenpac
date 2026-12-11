@@ -15,12 +15,14 @@ function playTone(freq, type = 'sine', dur = 0.15, vol = 0.12) {
   if (isMuted) return;
   try {
     if (!audioCtx) audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
     const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
     osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
     gain.gain.setValueAtTime(vol, audioCtx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
     osc.connect(gain); gain.connect(audioCtx.destination);
-    osc.start(); osc.stop(audioCtx.currentTime + dur);
+    osc.start(); osc.stop(audioCtx.currentTime + dur + 0.02);
+    osc.onended = () => { try { osc.disconnect(); gain.disconnect(); } catch {} };
   } catch {}
 }
 
@@ -29,6 +31,7 @@ function startAmbientAudio() {
   ambientStarted = true;
   try {
     if (!audioCtx) audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
     // Çok kısık rüzgar hışırtısı
     const bufSize = audioCtx.sampleRate * 2;
     const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
@@ -44,7 +47,7 @@ function startAmbientAudio() {
 
     // Gündüz kuş, gece cırcır böceği
     setInterval(() => {
-      if (!myId || Math.random() > 0.45) return;
+      if (!myId || document.hidden || Math.random() > 0.45) return;
       if (!isNight) {
         const f = 2200 + Math.random() * 900;
         playTone(f, 'sine', 0.08, 0.02);

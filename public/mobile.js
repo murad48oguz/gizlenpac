@@ -17,7 +17,12 @@
   ['touchend', 'pointerdown', 'click'].forEach(ev => document.addEventListener(ev, resumeAudio, { passive: true }));
 
   let wakeLock = null;
-  const keepAwake = async () => { try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} };
+  const keepAwake = async () => {
+    try {
+      if (!navigator.wakeLock || (wakeLock && !wakeLock.released)) return;   // zaten aktifse tekrar isteme
+      wakeLock = await navigator.wakeLock.request('screen');
+    } catch (e) {}
+  };
   const goFullscreenLandscape = () => {
     try {
       const el = document.documentElement;
@@ -163,10 +168,14 @@
       window.touchCar.brake = false;
     }
 
-    if (joyHint) joyHint.textContent = myState.car ? '◀ DİREKSİYON ▶' : '⚡ KOŞ';
-    if (carBtn) carBtn.textContent = myState.car ? '🚗 İn' : '🚗 Bin';
-    if (throwBtn) throwBtn.innerHTML = myState.throwCd > 0 ? '🪨<small>' + myState.throwCd + 's</small>' : '🪨<small>At</small>';
-    if (trapBtn) trapBtn.innerHTML = myState.trapCd > 0 ? '🪤<small>' + myState.trapCd + 's</small>' : '🪤<small>Pusu</small>';
+    const hintTxt = myState.car ? '◀ DİREKSİYON ▶' : '⚡ KOŞ';
+    if (joyHint && joyHint.textContent !== hintTxt) joyHint.textContent = hintTxt;
+    const carTxt = myState.car ? '🚗 İn' : '🚗 Bin';
+    if (carBtn && carBtn.textContent !== carTxt) carBtn.textContent = carTxt;
+    const throwHtml = myState.throwCd > 0 ? '🪨<small>' + myState.throwCd + 's</small>' : '🪨<small>At</small>';
+    if (throwBtn && throwBtn._h !== throwHtml) { throwBtn._h = throwHtml; throwBtn.innerHTML = throwHtml; }
+    const trapHtml = myState.trapCd > 0 ? '🪤<small>' + myState.trapCd + 's</small>' : '🪤<small>Pusu</small>';
+    if (trapBtn && trapBtn._h !== trapHtml) { trapBtn._h = trapHtml; trapBtn.innerHTML = trapHtml; }
     shortenCamLabel();
   }, 120);
 
@@ -274,7 +283,7 @@
   if (tierBtn) tierBtn.onclick = () => applyTier(ORDER[(ORDER.indexOf(tier) + 1) % ORDER.length]);
   document.addEventListener('DOMContentLoaded', () => applyTier(tier));
   setTimeout(() => { try { if (grassInst) grassInst.count = Math.min(grassTotal, TIERS[tier].grass); } catch (e) {} }, 4000);
-  setInterval(() => { if (!normalOn) applyMaps(); }, 5000);
+  setInterval(() => { if (!normalOn && !document.hidden) applyMaps(); }, 8000);
 
   let _lm = 0;
   try { Object.defineProperty(window, '_lastMini', { get: () => _lm + miniOffset, set: v => { _lm = v; }, configurable: true }); } catch (e) {}
@@ -287,6 +296,7 @@
   let frames = 0, t0 = performance.now();
   (function tick(now) {
     requestAnimationFrame(tick);
+    if (document.hidden) { t0 = performance.now(); frames = 0; return; }
     if (shadowEvery && (++shadowCount % shadowEvery === 0)) renderer.shadowMap.needsUpdate = true;
     frames++;
     if (now - t0 < 2000) return;

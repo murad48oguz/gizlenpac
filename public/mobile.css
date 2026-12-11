@@ -131,7 +131,7 @@ body.touch:not(.m-seeker) #power-bar .pwr-btn[onclick*="ufo"] { display: none; }
 #joy-pad {
   position: fixed;
   left: 0; bottom: 0;
-  width: min(44vw, 240px); height: min(46vh, 225px);
+  width: min(50vw, 300px); height: min(62vh, 300px);
   pointer-events: auto; touch-action: none;
 }
 body.touch #joy-zone {

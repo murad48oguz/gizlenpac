@@ -1,4 +1,6 @@
-// --- SÜPER OYUNCU DOSTU DOKUNMATİK KONTROLLER (Yüzer Joystick + Araç Pedalları + Akıcı Bakış) ---
+// --- SÜPER OYUNCU DOSTU DOKUNMATİK KONTROLLER v2 ---
+// Yüzer joystick (parmak sınırı aşarsa joystick onu takip eder) + ANALOG hız (hafif itiş = yavaş yürüyüş,
+// tam itiş = normal yürüyüş, kenara it = koşu) + histerezisli koşu + yapışkan düğmeler + akıcı bakış.
 window.touchCar = { gas: false, brake: false };
 
 (function initTouchControls() {
@@ -14,13 +16,23 @@ window.touchCar = { gas: false, brake: false };
     window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true }));
   };
 
-  // --- AKILLI YÜZER JOYSTICK (Sol alt alanda parmağın değdiği yerde açılır) ---
+  // ---------------- YÜZER JOYSTICK ----------------
   const pad = document.getElementById('joy-pad');
   const zone = document.getElementById('joy-zone');
   const knob = document.getElementById('joy-knob');
-  const DEAD = 0.13;
-  let joyId = null, joyActive = false, autoSprint = false, lastPeekSent = 0;
-  let originX = 0, originY = 0, joyRadius = 46;
+  if (!zone || !knob) return;
+
+  const DEAD = 0.10;          // ölü bölge (parmak titremesi hareket sayılmasın)
+  const FULL = 0.90;          // bu orandan sonra tam yürüyüş hızı
+  const MIN_OUT = 0.20;       // ölü bölgeyi geçince en az bu hız (takılma hissi olmasın)
+  const CURVE = 1.25;         // ince kontrol eğrisi (düşük itişte daha hassas)
+  const SPRINT_ON = 0.92, SPRINT_OFF = 0.78;   // koşu açma/kapama (histerezis: titreyince koşu yanıp sönmez)
+  const LEASH = 1.30;         // parmak halkadan bu kadar uzaklaşırsa joystick parmağı takip eder
+  const SMOOTH = 0.6;         // çıkış yumuşatma (1 = yumuşatma yok)
+
+  let joyId = null, joyActive = false, sprinting = false, lastPeekSent = 0;
+  let originX = 0, originY = 0, joyRadius = 46, halfW = 59, halfH = 59, padLeft = 0, padTop = 0;
+  let outX = 0, outY = 0;
 
   const peekPenaltyIfNeeded = () => {
     if (gameState === 'hiding' && myState.role === 'seeker') {
@@ -32,8 +44,16 @@ window.touchCar = { gas: false, brake: false };
     }
   };
 
+  const placeZone = () => {
+    if (!pad) return;
+    zone.style.left = (originX - padLeft - halfW) + 'px';
+    zone.style.top = (originY - padTop - halfH) + 'px';
+    zone.style.bottom = 'auto';
+  };
+
   const resetJoystick = () => {
-    joyId = null; joyActive = false; autoSprint = false;
+    joyId = null; joyActive = false; sprinting = false;
+    outX = 0; outY = 0;
     knob.style.transform = '';
     zone.style.left = '';
     zone.style.top = '';
@@ -46,24 +66,44 @@ window.touchCar = { gas: false, brake: false };
 
   const updateJoyFromPoint = (clientX, clientY) => {
     let dx = clientX - originX, dy = clientY - originY;
-    const len = Math.hypot(dx, dy);
-    if (len > joyRadius) { dx = dx / len * joyRadius; dy = dy / len * joyRadius; }
-    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    let len = Math.hypot(dx, dy);
 
-    let nx = dx / joyRadius, ny = dy / joyRadius;
-    const mag = Math.hypot(nx, ny);
-    if (mag < DEAD) { nx = 0; ny = 0; }
-    else { const k = (mag - DEAD) / (1 - DEAD) / mag; nx *= k; ny *= k; }
-    touchAxis.x = nx; touchAxis.y = ny;
+    // Parmak çok uzaklaşırsa joystick'i parmağa doğru sürükle (başparmak asla "joystick dışına" düşmez)
+    const leashLen = joyRadius * LEASH;
+    if (len > leashLen) {
+      const pull = len - leashLen, ux = dx / len, uy = dy / len;
+      originX += ux * pull; originY += uy * pull;
+      placeZone();
+      dx = clientX - originX; dy = clientY - originY; len = Math.hypot(dx, dy);
+    }
 
-    const wantSprint = !myState.crouched && !myState.car && (autoSprint ? mag > 0.72 : mag > 0.82);
-    autoSprint = wantSprint;
-    setKey('ShiftLeft', wantSprint);
-    const showSprint = wantSprint && !isExhausted && stamina > 0;
+    const raw = len / joyRadius;                       // 0 .. LEASH
+    const kLen = Math.min(len, joyRadius);
+    const kx = len > 0 ? dx / len * kLen : 0, ky = len > 0 ? dy / len * kLen : 0;
+    knob.style.transform = `translate(${kx}px, ${ky}px)`;
+
+    // Analog çıkış: ölü bölge -> eğri -> [MIN_OUT .. 1]
+    let tx = 0, ty = 0;
+    if (raw > DEAD) {
+      const k = Math.min(1, (raw - DEAD) / (FULL - DEAD));
+      const mag = MIN_OUT + (1 - MIN_OUT) * Math.pow(k, CURVE);
+      tx = dx / len * mag; ty = dy / len * mag;
+    }
+    outX += (tx - outX) * SMOOTH; outY += (ty - outY) * SMOOTH;
+    if (tx === 0 && ty === 0) { outX = 0; outY = 0; }
+    touchAxis.x = outX; touchAxis.y = outY;
+
+    // Koşu: kenara itince açılır, belirgin şekilde gevşetince kapanır
+    const canSprint = !myState.crouched && !myState.car;
+    if (!canSprint) sprinting = false;
+    else if (!sprinting && raw >= SPRINT_ON) sprinting = true;
+    else if (sprinting && raw < SPRINT_OFF) sprinting = false;
+    setKey('ShiftLeft', sprinting);
+    const showSprint = sprinting && !isExhausted && stamina > 0;
     zone.classList.toggle('sprinting', showSprint);
     if (pad) pad.classList.toggle('is-sprinting', showSprint);
 
-    const active = (nx !== 0 || ny !== 0);
+    const active = (tx !== 0 || ty !== 0);
     if (active && !joyActive) peekPenaltyIfNeeded();
     joyActive = active;
   };
@@ -73,27 +113,27 @@ window.touchCar = { gas: false, brake: false };
     if (joyId !== null) return;
     e.preventDefault();
     joyId = e.pointerId;
-    targetZone.setPointerCapture?.(e.pointerId);
+    try { targetZone.setPointerCapture(e.pointerId); } catch {}
 
     const zRect = zone.getBoundingClientRect();
-    const halfW = zRect.width / 2 || 59;
-    const halfH = zRect.height / 2 || 59;
+    halfW = zRect.width / 2 || 59;
+    halfH = zRect.height / 2 || 59;
     joyRadius = Math.max(36, halfW - 12);
 
     if (pad) {
       const pRect = pad.getBoundingClientRect();
+      padLeft = pRect.left; padTop = pRect.top;
       const cx = Math.max(halfW + 6, Math.min(pRect.width - halfW - 6, e.clientX - pRect.left));
       const cy = Math.max(halfH + 6, Math.min(pRect.height - halfH - 6, e.clientY - pRect.top));
-      zone.style.left = (cx - halfW) + 'px';
-      zone.style.top = (cy - halfH) + 'px';
-      zone.style.bottom = 'auto';
       originX = pRect.left + cx;
       originY = pRect.top + cy;
+      placeZone();
     } else {
       originX = zRect.left + halfW;
       originY = zRect.top + halfH;
     }
 
+    outX = 0; outY = 0;
     zone.classList.add('active');
     updateJoyFromPoint(e.clientX, e.clientY);
   });
@@ -106,54 +146,64 @@ window.touchCar = { gas: false, brake: false };
   targetZone.addEventListener('pointercancel', joyEnd);
   targetZone.addEventListener('lostpointercapture', joyEnd);
 
-  // --- AKSİYON DÜĞMELERİ (Zıpla, Eğil, At, Pusu, Bin/İn, Seç) ---
+  // Araca binince / yere eğilince koşu hemen kesilsin (parmak kıpırdamasa bile)
+  setInterval(() => {
+    if (joyId === null || !sprinting) return;
+    if (myState.crouched || myState.car) {
+      sprinting = false; setKey('ShiftLeft', false);
+      zone.classList.remove('sprinting'); if (pad) pad.classList.remove('is-sprinting');
+    }
+  }, 150);
+
+  // ---------------- AKSİYON DÜĞMELERİ ----------------
+  // Pointer capture: parmak düğmenin dışına kayınca düğme BIRAKILMAZ (gaz/zıpla/eğil takılmaz)
+  const bindHold = (btn, onDown, onUp, hapticMs) => {
+    let pid = null;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (pid !== null) return;
+      pid = e.pointerId;
+      try { btn.setPointerCapture(pid); } catch {}
+      btn.classList.add('pressed');
+      haptic(hapticMs);
+      onDown();
+    });
+    const up = (e) => {
+      if (e && e.pointerId !== undefined && e.pointerId !== pid) return;
+      if (e) e.stopPropagation();
+      if (pid === null) return;
+      pid = null;
+      btn.classList.remove('pressed');
+      onUp();
+    };
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up);
+    return () => up(null);
+  };
+
+  const releasers = [];
   document.querySelectorAll('#touch-btns [data-key]').forEach(btn => {
     const code = btn.dataset.key;
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      btn.classList.add('pressed');
-      haptic(10);
-      setKey(code, true);
-    });
-    const up = (e) => {
-      e.stopPropagation();
-      btn.classList.remove('pressed');
-      setKey(code, false);
-    };
-    btn.addEventListener('pointerup', up);
-    btn.addEventListener('pointercancel', up);
-    btn.addEventListener('pointerleave', up);
+    releasers.push(bindHold(btn, () => setKey(code, true), () => setKey(code, false), 10));
   });
-
-  // --- ARAÇ GAZ & FREN/GERİ PEDALLARI ---
   document.querySelectorAll('#touch-btns [data-car]').forEach(btn => {
     const kind = btn.dataset.car;
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      btn.classList.add('pressed');
-      haptic(8);
-      window.touchCar[kind] = true;
-    });
-    const up = (e) => {
-      e.stopPropagation();
-      btn.classList.remove('pressed');
-      window.touchCar[kind] = false;
-    };
-    btn.addEventListener('pointerup', up);
-    btn.addEventListener('pointercancel', up);
-    btn.addEventListener('pointerleave', up);
+    releasers.push(bindHold(btn, () => { window.touchCar[kind] = true; }, () => { window.touchCar[kind] = false; }, 8));
   });
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      resetJoystick();
-      window.touchCar.gas = false;
-      window.touchCar.brake = false;
-    }
-  });
+  const releaseAll = () => {
+    resetJoystick();
+    window.touchCar.gas = false; window.touchCar.brake = false;
+    releasers.forEach(fn => fn());
+    Object.keys(down).forEach(k => { if (down[k]) setKey(k, false); });
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+  window.addEventListener('blur', releaseAll);
+  window.addEventListener('pagehide', releaseAll);
 
-  // --- EKRAN SÜRÜKLEME: 1. Şahıs Bakış + Ebe Görüş Konisi (4px dokunuş toleransı) ---
-  const YAW_SENS = 0.0046, PITCH_SENS = 0.0034, MAX_STEP = 0.55;
+  // ---------------- EKRAN SÜRÜKLEME: 1./3. Şahıs bakış + Ebe görüş konisi ----------------
+  const YAW_SENS = 0.0046, PITCH_SENS = 0.0034, MAX_STEP = 0.55, TAP_SLOP = 6;
   const cv = renderer.domElement;
   let lookId = null, startX = 0, startY = 0, lx = 0, ly = 0, draggingLook = false;
 
@@ -171,7 +221,7 @@ window.touchCar = { gas: false, brake: false };
     for (const t of e.changedTouches) {
       if (t.identifier !== lookId) continue;
       if (!draggingLook) {
-        if (Math.hypot(t.clientX - startX, t.clientY - startY) < 4) return;
+        if (Math.hypot(t.clientX - startX, t.clientY - startY) < TAP_SLOP) return;
         draggingLook = true;
         lx = t.clientX; ly = t.clientY;
         return;

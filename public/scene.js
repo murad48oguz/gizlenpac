@@ -171,43 +171,10 @@ const grassTex = makeTex(256, (ctx, s) => {
   }
 }, 44);
 
-const roadTex = makeTex(256, (ctx, s) => {
-  ctx.fillStyle = '#343a42'; ctx.fillRect(0, 0, s, s);
-  for (let i = 0; i < 1400; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? '#404852' : '#2a2f36';
-    ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2);
-  }
-  ctx.fillStyle = '#e5e7eb'; ctx.fillRect(s / 2 - 3, 20, 6, 75);
-  ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(8, 0, 4, s); ctx.fillRect(s - 12, 0, 4, s);
-}, 1);
 
-const sidewalkTex = makeTex(128, (ctx, s) => {
-  ctx.fillStyle = '#adb5bd'; ctx.fillRect(0, 0, s, s);
-  ctx.strokeStyle = '#868e96'; ctx.lineWidth = 2;
-  for (let y = 0; y < s; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke(); }
-  for (let x = 0; x < s; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, s); ctx.stroke(); }
-}, 1);
 
-const plasterTex = makeTex(128, (ctx, s) => {
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, s, s);
-  for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.06)';
-    ctx.fillRect(Math.random() * s, Math.random() * s, 3, 3);
-  }
-}, 2);
 
-const roofTileTex = makeTex(128, (ctx, s) => {
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, s, s);
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  for (let y = 0; y < s; y += 16) ctx.fillRect(0, y, s, 4);
-  for (let x = 0; x < s; x += 20) ctx.fillRect(x, 0, 2, s);
-}, 4);
 
-const woodTex = makeTex(128, (ctx, s) => {
-  ctx.fillStyle = '#8d5b3a'; ctx.fillRect(0, 0, s, s);
-  ctx.strokeStyle = '#633c22'; ctx.lineWidth = 3;
-  for (let y = 0; y < s; y += 22) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke(); }
-}, 2);
 
 const awningStripeTex = makeTex(128, (ctx, s) => {
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, s, s);
@@ -215,6 +182,8 @@ const awningStripeTex = makeTex(128, (ctx, s) => {
   for (let x = 0; x < s; x += 32) ctx.fillRect(x, 0, 16, s);
 }, 3);
 
+
+// (Kullanılmayan prosedürel dokular kaldırıldı: yol/kaldırım/sıva/çatı/ahşap — gerçek PBR dokular kullanılıyor)
 
 // --- POLY HAVEN GERÇEK PBR DOKU YÜKLEYİCİ ---
 const phLoader = new THREE.TextureLoader();
@@ -424,7 +393,7 @@ function applyQuality(level) {
     sunLight.shadow.mapSize.set(size, size);
     if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
   }
-  if (grassInst) grassInst.count = high ? grassTotal : Math.min(grassTotal, 1500);
+  if (typeof grassInst !== 'undefined' && grassInst) grassInst.count = high ? grassTotal : Math.min(grassTotal, 1500);
   const btn = document.getElementById('quality-btn');
   if (btn) btn.textContent = high ? '⚙️ Kalite: Yüksek' : '⚙️ Kalite: Düşük';
 }

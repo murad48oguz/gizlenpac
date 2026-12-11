@@ -53,11 +53,11 @@ function toggleCameraMode() {
   if (isThirdPerson) {
     fpsYaw = myState.rotY; fpsPitch = -0.14; camera.fov = 58; camera.updateProjectionMatrix();
     btn.textContent = '🎥 [V] 3. Şahıs'; ch.style.display = 'block'; hint.style.display = IS_TOUCH ? 'none' : 'block';
-    renderer.domElement.requestPointerLock?.();
+    if (!IS_TOUCH) renderer.domElement.requestPointerLock?.();
   } else if (isFirstPerson) {
     fpsYaw = myState.rotY; fpsPitch = 0; camera.fov = 72; camera.updateProjectionMatrix();
     btn.textContent = '👁️ [V] 1. Şahıs (FPS)'; ch.style.display = 'block'; hint.style.display = IS_TOUCH ? 'none' : 'block';
-    renderer.domElement.requestPointerLock?.();
+    if (!IS_TOUCH) renderer.domElement.requestPointerLock?.();
   } else {
     camera.fov = 42; camera.updateProjectionMatrix();
     btn.textContent = '👁️ [V] Yukarıdan'; ch.style.display = 'none'; hint.style.display = 'none';
@@ -142,7 +142,16 @@ renderer.domElement.addEventListener('contextmenu', e => {
 });
 
 const keys = {};
+const isTypingTarget = (t) => !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+// Pencere/sekme odağı kaybolunca basılı tuşlar takılı kalmasın (Alt+Tab sonrası karakter kendi kendine yürümesin)
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const k in keys) keys[k] = false; });
 window.addEventListener('keydown', e => {
+  // İsim/oda kutusuna yazarken oyun kısayolları (M = sessiz, 1-5 = güç, V, C, ...) tetiklenmesin
+  if (isTypingTarget(e.target)) return;
+  // Odaklı bir düğme varken Boşluk/Enter o düğmeyi tekrar tıklatmasın (Zıpla = Boşluk)
+  if (myId && e.code === 'Space' && e.target && e.target.tagName === 'BUTTON') { e.target.blur(); e.preventDefault(); }
+  else if (myId && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
   if (e.code === 'Escape' && isHelpOpen()) { toggleHelp(false); return; }
   // İsim seçme penceresi açıksa 1-9 ve ESC çalışır
   if (nameGuessTargetId) {
@@ -272,6 +281,7 @@ function hideConnBanner() {
 }
 
 document.getElementById('join-btn').onclick = () => {
+  if (ws && ws.readyState <= 1) return;   // çift tıklamada ikinci (hayalet) bağlantı açılmasın
   startAmbientAudio();
   const clean = (s) => s.replace(/[<>&"'`]/g, '').trim();
   const name = clean(document.getElementById('name-input').value) || 'Oyuncu';
@@ -283,6 +293,7 @@ document.getElementById('join-btn').onclick = () => {
 
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (ws && ws.readyState <= 1) { try { ws.onclose = null; ws.close(); } catch {} }
   const sock = new WebSocket(`${proto}//${location.host}`);
   ws = sock;
 
@@ -694,7 +705,7 @@ window.submitNameGuess = function(guessedId) {
   ws.send(JSON.stringify({ type: 'spot', targetId: nameGuessTargetId, guessedId }));
   freezeMe(FREEZE_MS);   // ebe hemen durur (hedefi sunucudan gelen 'freeze' mesajı durdurur)
   closeNameGuessModal();
-  if ((isFirstPerson || isThirdPerson) && !myState.ufo) renderer.domElement.requestPointerLock?.();
+  if ((isFirstPerson || isThirdPerson) && !myState.ufo && !IS_TOUCH) renderer.domElement.requestPointerLock?.();
 };
 
 let announceTimer = null;
@@ -795,24 +806,42 @@ function cycleSpectateTarget(dir) {
   spectateTargetId = next.id;
 }
 
+let _specHtml = null;
 function updateSpectatorBar(target) {
   const bar = document.getElementById('spectator-bar');
   if (!bar) return;
   if (gameState === 'seeking' && myState.role === 'caught') {
-    bar.style.display = 'block';
+    let html;
     if (spectateMode === 'follow' && target) {
       const rBadge = target.role === 'seeker' ? '👑 EBE' : (target.safe ? '🏃 KURTULDU' : '🌿 SAKLANAN');
-      bar.innerHTML = '🎥 İZLENİYOR: <span>' + esc(target.name) + '</span> (' + rBadge + ') &nbsp;|&nbsp; [Q / E] Değiştir &nbsp;•&nbsp; [V] Açı &nbsp;•&nbsp; [R] Serbest Hayalet';
+      html = '🎥 İZLENİYOR: <span>' + esc(target.name) + '</span> (' + rBadge + ') &nbsp;|&nbsp; [Q / E] Değiştir &nbsp;•&nbsp; [V] Açı &nbsp;•&nbsp; [R] Serbest Hayalet';
     } else {
-      bar.innerHTML = '👻 SERBEST HAYALET KAMERASI &nbsp;|&nbsp; [WASD] Gez &nbsp;•&nbsp; [R] Oyuncu İzlemeye Dön';
+      html = '👻 SERBEST HAYALET KAMERASI &nbsp;|&nbsp; [WASD] Gez &nbsp;•&nbsp; [R] Oyuncu İzlemeye Dön';
     }
+    if (_specHtml !== html) { _specHtml = html; bar.innerHTML = html; }
+    if (bar.style.display !== 'block') bar.style.display = 'block';
   } else {
-    bar.style.display = 'none';
+    if (bar.style.display !== 'none') bar.style.display = 'none';
+    _specHtml = null;
   }
 }
 
+let frameId = 0, _dynCarsFrame = -1, _dynCars = [];
+const _losCache = new Map();
+// Görüş hattı sonucu kısa süre önbelleğe alınır (her karede tüm engelleri taramak yerine ~75 ms'de bir)
+function hasLineOfSightCached(key, x1, z1, x2, z2, now) {
+  const c = _losCache.get(key);
+  if (c && now - c.t < 75 && Math.abs(c.x1 - x1) + Math.abs(c.z1 - z1) + Math.abs(c.x2 - x2) + Math.abs(c.z2 - z2) < 0.35) return c.v;
+  const v = hasLineOfSight(x1, z1, x2, z2);
+  _losCache.set(key, { t: now, x1, z1, x2, z2, v });
+  if (_losCache.size > 80) { for (const k of _losCache.keys()) { if (!remotePlayers.has(k) && !decoyMeshes.has(String(k).slice(1))) _losCache.delete(k); } }
+  return v;
+}
+
 function getDynamicCarColliders() {
-  const list = [];
+  if (_dynCarsFrame === frameId) return _dynCars;
+  _dynCarsFrame = frameId;
+  const list = _dynCars = [];
   const cNames = ['car.glb', 'car2.glb', 'car3.glb', 'car4.glb', 'car5.glb'];
   for (const [id, e] of remotePlayers.entries()) {
     if (id === myId || !e.car || e.ufo || !e.meshObj) continue;
@@ -969,13 +998,23 @@ window.addEventListener('pagehide', () => {
 });
 
 const mapCanvas = document.getElementById('minimap'), mapCtx = mapCanvas.getContext('2d');
+const _miniBg = { day: null, night: null };
+function buildMinimapBg(night, S) {
+  const MAP_HALF = 60, toM = v => ((v + MAP_HALF) / (MAP_HALF * 2)) * S, sc = S / (MAP_HALF * 2);
+  const c = document.createElement('canvas'); c.width = S; c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = night ? '#13261b' : '#38703b'; g.fillRect(0, 0, S, S);
+  g.fillStyle = '#475569';
+  mapRoads.forEach(r => { g.save(); g.translate(toM(r.cx), toM(r.cz)); g.rotate(-r.angle); g.fillRect((-r.w/2)*sc, (-r.l/2)*sc, r.w*sc, r.l*sc); g.restore(); });
+  g.fillStyle = '#ffd700'; g.beginPath(); g.arc(S/2, S/2, 5.2*sc, 0, Math.PI*2); g.fill();
+  mapHouses.forEach(h => { g.save(); g.translate(toM(h.cx), toM(h.cz)); g.rotate(-h.angle); g.fillStyle = '#' + h.color.toString(16).padStart(6,'0'); g.fillRect((-h.w/2)*sc, (-h.d/2)*sc, h.w*sc, h.d*sc); g.restore(); });
+  return c;
+}
 function drawMinimap(now) {
-  const MAP_HALF = 60, S = mapCanvas.width, toM = v => ((v + MAP_HALF) / (MAP_HALF * 2)) * S, sc = S / (MAP_HALF * 2);
-  mapCtx.fillStyle = isNight ? '#13261b' : '#38703b'; mapCtx.fillRect(0, 0, S, S);
-  mapCtx.fillStyle = '#475569';
-  mapRoads.forEach(r => { mapCtx.save(); mapCtx.translate(toM(r.cx), toM(r.cz)); mapCtx.rotate(-r.angle); mapCtx.fillRect((-r.w/2)*sc, (-r.l/2)*sc, r.w*sc, r.l*sc); mapCtx.restore(); });
-  mapCtx.fillStyle = '#ffd700'; mapCtx.beginPath(); mapCtx.arc(S/2, S/2, 5.2*sc, 0, Math.PI*2); mapCtx.fill();
-  mapHouses.forEach(h => { mapCtx.save(); mapCtx.translate(toM(h.cx), toM(h.cz)); mapCtx.rotate(-h.angle); mapCtx.fillStyle = '#' + h.color.toString(16).padStart(6,'0'); mapCtx.fillRect((-h.w/2)*sc, (-h.d/2)*sc, h.w*sc, h.d*sc); mapCtx.restore(); });
+  const MAP_HALF = 60, S = mapCanvas.width, toM = v => ((v + MAP_HALF) / (MAP_HALF * 2)) * S;
+  const bgKey = isNight ? 'night' : 'day';
+  if (!_miniBg[bgKey] || _miniBg[bgKey].width !== S) _miniBg[bgKey] = buildMinimapBg(isNight, S);
+  mapCtx.drawImage(_miniBg[bgKey], 0, 0);
 
   for (const [id, e] of remotePlayers.entries()) {
     if (id === myId) continue;

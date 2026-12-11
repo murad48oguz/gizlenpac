@@ -220,12 +220,17 @@ function addBuilding(cx, cz, w, d, angle, wallColor, roofColor, label = '', heig
   mapHouses.push({ cx, cz, w, d, angle, color: roofColor });
 }
 
+const _leafMatCache = {};
+function getLeafMat(c) {
+  return _leafMatCache[c] || (_leafMatCache[c] = new THREE.MeshStandardMaterial({ color: c, map: foliageTex, roughness: 0.96, envMapIntensity: 0.48, bumpMap: microBumpTex, bumpScale: 0.06 }));
+}
+let _barkMat = null;
 function addTree(x, z, sc = 1) {
   const g = new THREE.Group();
-  const bark = new THREE.MeshStandardMaterial({ color: 0x594033, roughness: 0.98, bumpMap: microBumpTex, bumpScale: 0.08 });
+  const bark = _barkMat || (_barkMat = new THREE.MeshStandardMaterial({ color: 0x594033, roughness: 0.98, bumpMap: microBumpTex, bumpScale: 0.08 }));
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * sc, 0.38 * sc, 3.0 * sc, 10), bark);
   trunk.position.y = 1.5 * sc; trunk.castShadow = true; g.add(trunk);
-  const leafMats = [0x5c7542, 0x4e6638, 0x6b8049, 0x465c32, 0x76854d].map(c => new THREE.MeshStandardMaterial({ color: c, map: foliageTex, roughness: 0.96, envMapIntensity: 0.48, bumpMap: microBumpTex, bumpScale: 0.06 }));
+  const leafMats = [0x5c7542, 0x4e6638, 0x6b8049, 0x465c32, 0x76854d].map(getLeafMat);
   [[0,4.0,0,1.7],[-1.0,3.75,0.15,1.2],[0.95,3.8,-0.15,1.3],[0.25,4.8,0.45,1.25],[-0.35,4.7,-0.75,1.1]].forEach(([lx,ly,lz,r],i) => {
     const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(r*sc, 1), leafMats[i%leafMats.length]);
     crown.position.set(lx*sc,ly*sc,lz*sc); crown.scale.set(1.0,0.88,1.08); crown.castShadow = true; crown.receiveShadow = true; g.add(crown);
@@ -240,7 +245,7 @@ function addBush(x, z, r = 2.0) {
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
     const rr = i === 0 ? r * 0.46 : r * (0.34 + Math.random() * 0.18);
-    const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(rr, 1), new THREE.MeshStandardMaterial({ color: cols[i%cols.length], map: foliageTex, roughness: 0.96, envMapIntensity: 0.48, bumpMap: microBumpTex, bumpScale: 0.06 }));
+    const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(rr, 1), getLeafMat(cols[i%cols.length]));
     leaf.position.set(i===0?0:Math.cos(a)*r*0.48, rr*0.58 + Math.random()*0.2, i===0?0:Math.sin(a)*r*0.48);
     leaf.scale.set(1.0,0.78+Math.random()*0.22,1.0); leaf.castShadow = true; g.add(leaf);
   }
